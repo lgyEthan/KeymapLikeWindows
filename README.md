@@ -2,7 +2,7 @@
 
 Mac에서 **Control, Option, Command** 배치를 바꾸고, **Home / End**로 현재 줄의 시작과 끝으로 이동할 수 있는 앱입니다. 자주 쓰는 키 배치 두 개와 게임용 설정을 한 창에서 전환할 수 있습니다.
 
-**[DMG 다운로드](https://github.com/lgyEthan/KeymapLikeWindows/releases/download/v1.0.0/KeymapLikeWindows-1.0.0.dmg)** · macOS 13 Ventura 이상 · Apple Silicon 및 Intel
+**[DMG 다운로드](https://github.com/lgyEthan/KeymapLikeWindows/releases/latest)** · macOS 13 Ventura 이상 · Apple Silicon 및 Intel
 
 <img src="docs/App-preview.png" width="450" alt="Keymap Like Windows 메인 창. A 슬롯에는 Preset-GL, B 슬롯에는 배치 추가 버튼이 있으며 Game, Test Keys, Home / End를 사용할 수 있습니다.">
 
@@ -15,7 +15,7 @@ Mac에서 **Control, Option, Command** 배치를 바꾸고, **Home / End**로 �
 
 ## 설치
 
-1. [Releases](https://github.com/lgyEthan/KeymapLikeWindows/releases/latest)에서 **KeymapLikeWindows-1.0.0.dmg**를 내려받아 엽니다.
+1. [Releases](https://github.com/lgyEthan/KeymapLikeWindows/releases/latest)의 **Assets**에서 **KeymapLikeWindows** DMG를 내려받아 엽니다.
 2. **Keymap Like Windows**를 **Applications(응용 프로그램)** 폴더에 복사하고 디스크 이미지를 꺼냅니다.
 3. 응용 프로그램 폴더에서 앱을 엽니다. Spotlight나 Alfred에서 **Keymap Like Windows**를 검색해 열 수도 있습니다.
 
@@ -30,7 +30,7 @@ Mac에서 **Control, Option, Command** 배치를 바꾸고, **Home / End**로 �
 <img src="docs/Layout-picker.png" width="500" alt="여섯 가지 키 배치를 비교하는 선택창. 각 카드에 물리 키와 macOS 출력이 짝으로 표시되며 Preset-GL이 파란색으로 강조됩니다.">
 
 - **키보드별 설정**은 **Settings → Preferences → Keyboard-specific overrides**에서 지정합니다.
-- **실시간 Home / End**는 메인 창의 **Home / End to line edges**를 켭니다. **Allow Accessibility…**가 표시되면 macOS 설정에서 앱에 손쉬운 사용 권한을 허용합니다.
+- **실시간 Home / End**는 메인 창의 **Home / End to line edges**를 켭니다. **Allow Accessibility…**가 표시되면 macOS 설정에서 앱에 손쉬운 사용 권한을 허용합니다. 업데이트 후에도 이 버튼이 표시되면 설치된 앱의 손쉬운 사용 허용을 껐다가 다시 켭니다.
 - **로그인 및 키보드 재연결 시 자동 적용**을 원하면 **Settings → Preferences → Reapply at login and keyboard reconnect**를 켭니다.
 
 ## 복원과 제거

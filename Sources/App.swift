@@ -372,6 +372,7 @@ private struct LiveHomeEndControls: View {
         switch model.slackHomeEndStatus {
         case .accessibility:
             Button("Allow Accessibility…") { model.requestSlackPermission(.accessibility, openSettings: true) }
+                .help("If permission was already enabled before an update, turn it off and on for the installed app.")
         case .inputMonitoring:
             Button("Allow Input Monitoring…") { model.requestSlackPermission(.inputMonitoring, openSettings: true) }
         case .unavailable:
@@ -1077,15 +1078,25 @@ struct MainView: View {
         guard let openMainWindow else { return true }
         if sender.isHidden { sender.unhide(nil) }
         if let window = mainWindow, window.isVisible || window.isMiniaturized {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            window.makeKeyAndOrderFront(nil)
-            window.attachedSheet?.makeKeyAndOrderFront(nil)
+            bringToFront(window, in: sender)
         } else {
             openMainWindow()
         }
+        return false
+    }
+
+    func bringToFront(_ window: NSWindow, in sender: NSApplication) {
+        if window.isMiniaturized { window.deminiaturize(nil) }
         if #available(macOS 14, *) { sender.activate() }
         else { sender.activate(ignoringOtherApps: true) }
-        return false
+        window.makeKeyAndOrderFront(nil)
+        window.attachedSheet?.makeKeyAndOrderFront(nil)
+        // Launchers can open the window before handing over app activation.
+        // Raise the window at its normal level during the handoff.
+        if !sender.isActive {
+            window.orderFrontRegardless()
+            window.attachedSheet?.orderFrontRegardless()
+        }
     }
 }
 
@@ -1144,6 +1155,10 @@ private struct MainWindowContent: View {
             .onAppear {
                 lifecycle.busy = { [model] in model.working }
                 lifecycle.openMainWindow = { [openWindow] in openWindow(id: "main") }
+                DispatchQueue.main.async { [weak lifecycle] in
+                    guard let lifecycle, let window = lifecycle.mainWindow, window.isVisible else { return }
+                    lifecycle.bringToFront(window, in: NSApp)
+                }
             }
     }
 }

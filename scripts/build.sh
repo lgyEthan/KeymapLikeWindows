@@ -25,8 +25,10 @@ for arch in arm64 x86_64; do
         "$STAGE/$arch/Native.o" "${FRAMEWORKS[@]}" -framework SwiftUI -framework ApplicationServices -o "$STAGE/$arch/KeymapLikeWindows"
     /usr/bin/xcrun clang -O2 -fobjc-arc -target "$target" -isysroot "$SDK" "$ROOT/Sources/Audio.m" \
         -framework Foundation -framework AVFAudio -framework CoreAudio -framework AudioUnit -o "$STAGE/$arch/KeymapAudio"
+    /usr/bin/xcrun clang -O2 -fobjc-arc -target "$target" -isysroot "$SDK" "$ROOT/Sources/Shortcut.m" \
+        -framework AppKit -framework Carbon -o "$STAGE/$arch/KeymapShortcut"
 done
-for bin in KeymapLikeWindows KeymapAudio; do
+for bin in KeymapLikeWindows KeymapAudio KeymapShortcut; do
     location=Helpers; [[ "$bin" == KeymapLikeWindows ]] && location=MacOS
     /usr/bin/lipo -create "$STAGE/arm64/$bin" "$STAGE/x86_64/$bin" -output "$APP/Contents/$location/$bin"
 done
@@ -46,6 +48,7 @@ if [[ "$SIGN_IDENTITY" == '-' ]]; then timestamp=(--timestamp=none); else timest
 # Sign nested native helpers inside-out, then seal the entire app. No relaxed
 # hardened-runtime entitlements or get-task-allow entitlement are requested.
 /usr/bin/codesign --force --sign "$SIGN_IDENTITY" --options runtime "${timestamp[@]}" --identifier com.giyeoklee.keymaplikewindows.audio "$APP/Contents/Helpers/KeymapAudio"
+/usr/bin/codesign --force --sign "$SIGN_IDENTITY" --options runtime "${timestamp[@]}" --identifier com.giyeoklee.keymaplikewindows.shortcut "$APP/Contents/Helpers/KeymapShortcut"
 /usr/bin/codesign --force --sign "$SIGN_IDENTITY" --options runtime "${timestamp[@]}" "$TESTER"
 /usr/bin/codesign --force --sign "$SIGN_IDENTITY" --options runtime "${timestamp[@]}" "$APP"
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP"

@@ -21,9 +21,9 @@ private final class Agent {
     }
     var deviceWatcher: NSObject?
     var observers: [NSObjectProtocol] = []
-    var registration: EventHotKeyRef?
-    var eventHandler: EventHandlerRef?
-    var registeredFlags: UInt32?
+    private lazy var shortcut = AgentShortcut(pressed: { [weak self] in self?.hotkeyPressed() },
+                                              changed: { [weak self] in self?.publishShortcut() })
+    private var shortcutMessage: String?
     var busy = false, pendingPress = false, pendingSync = false
     var pendingOrigin: Origin?
     var debounce: DispatchWorkItem?
@@ -31,12 +31,6 @@ private final class Agent {
 
     func begin(startedAtLogin: Bool) {
         report.startedAtLogin = startedAtLogin
-        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let rc = InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
-            if let context = context { Unmanaged<Agent>.fromOpaque(context).takeUnretainedValue().hotkeyPressed() }
-            return noErr
-        }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
-        if rc != noErr { report.lastError = "Global shortcut handler unavailable (\(rc)). Use the app." }
         deviceWatcher = KLWatchHIDDevices { [weak self] in self?.scheduleDevice() }
         report.watcher = deviceWatcher != nil
         observers.append(DistributedNotificationCenter.default().addObserver(forName: stateChanged, object: nil, queue: .main) { [weak self] _ in self?.syncHotkey() })
@@ -98,8 +92,19 @@ private final class Agent {
         else if pendingSync { pendingSync = false; syncHotkey() }
     }
     func unregister() {
-        if let registration = registration { UnregisterEventHotKey(registration) }
-        registration = nil; registeredFlags = nil; report.registered = false
+        shortcutMessage = nil
+        shortcut.configure(nil)
+        report.registered = false
+    }
+    private func publishShortcut() {
+        guard let shortcutMessage else { return }
+        report.registered = shortcut.status == .registered
+        switch shortcut.status {
+        case .starting: report.message = "Starting shortcut…"
+        case .registered: report.message = shortcutMessage
+        case .unavailable: report.message = "Shortcut unavailable or in use · use app"
+        }
+        publish()
     }
     func configure(_ state: Journal?, keyboards: [Keyboard]?) {
         slackKeys.setEnabled(state?.wantsLiveHomeEnd == true)
@@ -108,7 +113,7 @@ private final class Agent {
             unregister()
             report.message = "Off"
             publish()
-            NSApplication.shared.terminate(nil)
+            CFRunLoopStop(CFRunLoopGetMain())
             return
         }
         guard state.phase == .stable else { unregister(); report.message = "Restoration required · open app"; publish(); return }
@@ -121,7 +126,6 @@ private final class Agent {
             }
             publish(); return
         }
-        guard eventHandler != nil else { unregister(); report.message = "Shortcut unavailable · use app"; publish(); return }
         let layout: KeyboardShortcutLayout?
         if let keyboards = keyboards, !keyboards.isEmpty {
             let order = state.mode.isPreset ? state.activeOptions.preset(for: state.mode).order : nil
@@ -139,17 +143,11 @@ private final class Agent {
         case .windows: wanted = UInt32(cmdKey | optionKey)
         case .legacyWindows: wanted = UInt32(cmdKey | controlKey)
         }
-        if registeredFlags != wanted || registration == nil {
-            unregister()
-            var ref: EventHotKeyRef?
-            let key = EventHotKeyID(signature: 0x4B4C5732, id: 1)
-            let rc = RegisterEventHotKey(UInt32(kVK_ANSI_G), wanted, key, GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &ref)
-            if rc == noErr, let ref = ref { registration = ref; registeredFlags = wanted; report.registered = true }
-            else { report.message = "Shortcut conflict (\(rc)) · use app"; publish(); return }
-        }
-        report.message = "Ctrl + Option + G active" + (state.options.automatic ? (report.watcher ? " · auto reapply" : " · login only") : "")
-        if keyboards?.isEmpty != false { report.message += " (key readback unavailable)" }
-        publish()
+        let auto = state.options.automatic ? (report.watcher ? " · auto reapply" : " · login only") : ""
+        let readback = keyboards?.isEmpty != false ? " (key readback unavailable)" : ""
+        shortcutMessage = "Ctrl + Option + G active" + auto + readback
+        shortcut.configure(wanted)
+        publishShortcut()
     }
     func hotkeyPressed() {
         let now = ProcessInfo.processInfo.systemUptime
@@ -167,6 +165,77 @@ private final class Agent {
         } else if ProcessInfo.processInfo.systemUptime - pressedAt < 8 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.awaitRelease() }
         } else { pendingPress = false; report.lastError = "Release the modifier keys and try again."; publish() }
+    }
+}
+
+private final class AgentShortcut {
+    enum Status { case starting, registered, unavailable }
+
+    private(set) var status = Status.unavailable
+    private var desired: UInt32?
+    private var running: UInt32?
+    private var process: Process?
+    private var stopping = false
+    private let pressed: () -> Void
+    private let changed: () -> Void
+
+    init(pressed: @escaping () -> Void, changed: @escaping () -> Void) {
+        self.pressed = pressed
+        self.changed = changed
+    }
+
+    func configure(_ flags: UInt32?) {
+        desired = flags
+        if let process {
+            if running != flags && !stopping {
+                stopping = true
+                status = .starting
+                if process.isRunning { process.terminate() }
+            }
+            return
+        }
+        guard let flags else { return }
+        let child = Process()
+        child.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/KeymapShortcut")
+        child.arguments = [String(flags)]
+        child.standardInput = Pipe()
+        child.standardError = FileHandle.nullDevice
+        let output = Pipe()
+        child.standardOutput = output
+        output.fileHandleForReading.readabilityHandler = { [weak self, weak child] handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil }
+            DispatchQueue.main.async {
+                guard let self, let child, self.process === child, !self.stopping else { return }
+                for byte in data {
+                    switch byte {
+                    case 82: self.status = .registered; self.changed()
+                    case 80: if self.status == .registered { self.pressed() }
+                    default: break
+                    }
+                }
+            }
+        }
+        child.terminationHandler = { [weak self] child in
+            DispatchQueue.main.async {
+                guard let self, self.process === child else { return }
+                self.process = nil
+                self.running = nil
+                self.stopping = false
+                self.status = .unavailable
+                if self.desired != flags { self.configure(self.desired) }
+                self.changed()
+            }
+        }
+        do {
+            try child.run()
+            process = child
+            running = flags
+            status = .starting
+        } catch {
+            output.fileHandleForReading.readabilityHandler = nil
+            status = .unavailable
+        }
     }
 }
 
@@ -196,11 +265,10 @@ enum AgentMain {
                 usleep(30_000)
             }
         }
-        // The same signed app owns the permission and the session worker.
-        // The lock also covers instances launched by Service Management.
-        let application = NSApplication.shared
-        application.setActivationPolicy(.prohibited)
+        // An NSApplication in this worker registers the main bundle with
+        // Launch Services, which can send reopen requests to the worker.
+        // Drive its event sources without registering a second application.
         let agent = Agent(); agent.begin(startedAtLogin: startedAtLogin)
-        withExtendedLifetime(agent) { application.run() }
+        withExtendedLifetime(agent) { CFRunLoopRun() }
     }
 }

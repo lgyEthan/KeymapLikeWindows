@@ -7,7 +7,7 @@ let agentLabel = "com.giyeoklee.keymaplikewindows.agent"
 let stateChanged = Notification.Name("com.giyeoklee.keymaplikewindows.state-changed.\(getuid())")
 let sessionAgentArgument = "--session-agent"
 let loginAgentArgument = "--login-agent"
-let agentProtocolVersion = 5
+let agentProtocolVersion = 6
 
 enum Mode: String, Codable, CaseIterable {
     // Keep the journal's existing identifiers when displaying the two slots.
