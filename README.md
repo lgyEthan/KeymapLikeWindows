@@ -46,21 +46,27 @@ If your keyboards have different layouts, set model-specific assignments for Con
 
 ## Why use Game mode?
 
-**Game** switches to a temporary setup for a match in one click. It grew out of LoL Mode for League of Legends and works independently of Karabiner-Elements.
+**Game** grew out of LoL Mode for League of Legends. It gives you a temporary setup for a match, with optional controls for Wi-Fi ping spikes and AirPods switching.
 
 | During a match | What Game changes |
 | --- | --- |
 | Your everyday modifier remaps affect in-game controls | Temporarily reverts the key remaps applied by Keymap Like Windows. |
 | Faster mouse movements make the pointer travel farther | Turns off acceleration on supported mice for a consistent pointer response. |
 | Hot Corners or Magnet’s window actions interrupt play | Disables Hot Corners and quits Magnet if it is running. |
-| Incoming AirDrop requests distract you from the game | Temporarily turns off AirDrop receiving. |
-
-Both options are off by default. Change them in **Settings → Preferences** or from the main window while **Game** is active.
-
-- **Keep selected AirPods output active** plays silent audio to keep the selected AirPods output active between game sounds.
-- **Disable AWDL** pauses a wireless service used by AirDrop and Continuity. macOS may ask for administrator approval to disable or restore it.
 
 After a match, click **A**, **B**, or **Return to original**. The app restores the settings that Game changed and reopens Magnet if it was running when you started.
+
+Both options below are off by default. Find them in **Settings → Preferences** or in the main window while **Game** is active.
+
+### Wi-Fi ping spikes
+
+The original LoL Mode tests recorded recurring Wi-Fi ping spikes even with AirDrop receiving turned off. On the test Mac and network, the 95th-percentile ping to the local router fell from **70.6 ms to 6.8 ms** when AWDL was turned off, then climbed back to **77.9 ms** when it was restored.
+
+Game turns off AirDrop receiving by default. **Disable AWDL** also pauses Apple Wireless Direct Link, the peer-to-peer Wi-Fi connection used by nearby-device features. Pausing it can affect AirDrop and Continuity. macOS may ask for administrator approval to pause or restore it. [Apple’s explanation of peer-to-peer Wi-Fi latency](https://developer.apple.com/forums/thread/45210)
+
+### AirPods switching mid-match
+
+In the original LoL Mode testing, starting a video on a nearby iPhone or iPad could make AirPods switch away from the Mac and cut out the game audio. **Keep selected AirPods output active** plays a silent stream through the AirPods selected on the Mac to help keep the game audio on them. You can also control automatic switching in your device settings. [Apple’s AirPods switching guide](https://support.apple.com/en-gb/104988)
 
 ## Reapply at login
 
