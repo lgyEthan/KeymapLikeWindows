@@ -64,7 +64,7 @@ Check **Settings → Details** for the current layout verification and keyboard 
 
 In the original LoL Mode test, ping spikes persisted with AirDrop receiving turned off. **Disable AWDL** temporarily pauses Apple Wireless Direct Link, the peer-to-peer Wi-Fi connection used by AirDrop and other nearby-device features. [Apple’s explanation of peer-to-peer Wi-Fi latency](https://developer.apple.com/forums/thread/45210)
 
-> On the test Mac and network, 95th-percentile round-trip time to the local router was **70.6 ms** with AWDL on, **6.8 ms** with it off, and **77.9 ms** after it was turned back on.
+> With AWDL off, ping to the router dropped from **70.6 ms to 6.8 ms**. It jumped to **77.9 ms** when AWDL came back on. *(p95)*
 
 Pausing AWDL can affect AirDrop and Continuity. macOS may ask for administrator approval to pause or restore it.
 
