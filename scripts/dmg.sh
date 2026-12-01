@@ -33,7 +33,9 @@ case "${1:-}" in
         /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
         tester=Helpers/KeymapInputTest.app/Contents
         for file in MacOS/KeymapLikeWindows Helpers/KeymapAudio Helpers/KeymapShortcut "$tester/MacOS/KeymapInputTest"; do
-            /usr/bin/lipo "$app/Contents/$file" -verify_arch arm64 x86_64
+            for arch in arm64 x86_64; do
+                /usr/bin/lipo "$app/Contents/$file" -verify_arch "$arch"
+            done
             if [[ $# -ge 3 ]]; then /usr/bin/cmp "$3/Contents/$file" "$app/Contents/$file"; fi
         done
         /usr/bin/plutil -lint "$app/Contents/Info.plist" \
