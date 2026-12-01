@@ -19,7 +19,7 @@ Mac에서 **Control, Option, Command** 배치를 바꾸고, **Home / End**로 �
 2. **Keymap Like Windows**를 **Applications(응용 프로그램)** 폴더에 복사하고 디스크 이미지를 꺼냅니다.
 3. 응용 프로그램 폴더에서 앱을 엽니다. Spotlight나 Alfred에서 **Keymap Like Windows**를 검색해 열 수도 있습니다.
 
-이 DMG는 Apple 공증을 받지 않았습니다. macOS가 첫 실행을 차단하면 [Apple의 앱 열기 안내](https://support.apple.com/ko-kr/102445)를 확인하세요.
+최신 릴리스의 DMG는 Developer ID로 서명했으며 Apple 공증 티켓이 포함되어 있습니다.
 
 ## 키 배치 설정
 
