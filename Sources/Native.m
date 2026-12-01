@@ -152,7 +152,8 @@ NSArray *KLKeyboardServices(NSError **error) {
     return result;
 }
 
-BOOL KLWriteKeyboard(NSString *identifier, NSDictionary *expected, NSDictionary *desired, NSError **error) {
+BOOL KLWriteKeyboard(NSString *identifier, NSDictionary *expected, NSDictionary *desired, BOOL *attempted, NSError **error) {
+    *attempted = NO;
     if (!KLActiveConsoleUser()) return bad(error, @"Keyboard changes are limited to the active console user.");
     if (desired.count > 4096 || expected.count > 4096) return bad(error, @"Invalid HID mapping size.");
     NSMutableArray *pairs = [NSMutableArray arrayWithCapacity:desired.count];
@@ -175,6 +176,7 @@ BOOL KLWriteKeyboard(NSString *identifier, NSDictionary *expected, NSDictionary 
         NSDictionary *live = readMap(service, error);
         if (!live) break;
         if (![live isEqual:expected]) { bad(error, @"A keyboard mapping changed independently before the write. Please retry."); break; }
+        *attempted = YES;
         if (!IOHIDServiceClientSetProperty(service, (__bridge CFStringRef)MapKey, (__bridge CFArrayRef)pairs)) {
             bad(error, @"macOS declined the keyboard mapping. Use your active desktop session and follow permission or IT guidance."); break;
         }
@@ -236,8 +238,8 @@ NSNumber *KLAWDLSwitch(void) {
     return available ? @((request.ifr_flags & IFF_UP) != 0) : nil;
 }
 
-// Only device arrival/removal notifications. No device is opened or seized,
-// and no keyboard event or descriptor is read. The agent debounces changes.
+// Watch the published event service, whose registry ID identifies the mapping.
+// A USB or Bluetooth transport can arrive well before its event driver is ready.
 @interface KLDeviceWatcher : NSObject
 @property IONotificationPortRef port;
 @property io_iterator_t added, removed;
@@ -267,12 +269,12 @@ NSObject *KLWatchHIDDevices(void (^callback)(void)) {
     IONotificationPortSetDispatchQueue(watcher.port, dispatch_get_main_queue());
     io_iterator_t added = 0, removed = 0;
     kern_return_t rc = IOServiceAddMatchingNotification(watcher.port, kIOFirstMatchNotification,
-        IOServiceMatching("IOHIDDevice"), changed, (__bridge void *)watcher, &added);
+        IOServiceMatching("IOHIDEventService"), changed, (__bridge void *)watcher, &added);
     watcher.added = added;
     if (rc != KERN_SUCCESS) return nil;
     drain(added);
     rc = IOServiceAddMatchingNotification(watcher.port, kIOTerminatedNotification,
-        IOServiceMatching("IOHIDDevice"), changed, (__bridge void *)watcher, &removed);
+        IOServiceMatching("IOHIDEventService"), changed, (__bridge void *)watcher, &removed);
     watcher.removed = removed;
     if (rc != KERN_SUCCESS) return nil;
     drain(removed);

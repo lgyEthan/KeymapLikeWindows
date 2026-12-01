@@ -14,6 +14,13 @@ struct AudioStatus: Codable {
     var pid: Int32?
 }
 
+// The backend knows the native setter was never called. A pending ownership
+// record for this write must not be used to restore somebody else's mapping.
+struct KeyboardWriteNotAttempted: LocalizedError {
+    let reason: String
+    var errorDescription: String? { reason }
+}
+
 protocol Backend: AnyObject {
     func checkConsole() throws
     func competingTools() throws -> [String]
@@ -292,8 +299,11 @@ final class SystemBackend: Backend {
     }
     func writeKeyboard(id: String, expected: KeyMap, desired: KeyMap) throws {
         var error: NSError?
-        guard KLWriteKeyboard(id, expected.mapValues { NSNumber(value: $0) }, desired.mapValues { NSNumber(value: $0) }, &error) else {
-            throw error ?? KLFailure("Keyboard mapping could not be verified.") as NSError
+        var attempted = ObjCBool(false)
+        guard KLWriteKeyboard(id, expected.mapValues { NSNumber(value: $0) }, desired.mapValues { NSNumber(value: $0) }, &attempted, &error) else {
+            let failure = error ?? KLFailure("Keyboard mapping could not be verified.") as NSError
+            if !attempted.boolValue { throw KeyboardWriteNotAttempted(reason: failure.localizedDescription) }
+            throw failure
         }
     }
 

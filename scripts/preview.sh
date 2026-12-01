@@ -11,6 +11,7 @@ trap 'if [[ -d "$STAGE" && "${STAGE##*/}" == klw-preview.* ]]; then /bin/rm -rf 
     "$ROOT/Sources/Models.swift" "$ROOT/Sources/Storage.swift" "$ROOT/Sources/Backend.swift" "$ROOT/Sources/Controller.swift" "$ROOT/Sources/App.swift" "$ROOT/Sources/ModifierLayoutPicker.swift" "$ROOT/Sources/KeyTest.swift" "$ROOT/Tests/Preview.swift" "$STAGE/Native.o" \
     -framework Foundation -framework AppKit -framework CoreGraphics -framework IOKit -framework SystemConfiguration -framework Carbon -framework ServiceManagement -framework SwiftUI -o "$STAGE/render"
 "$STAGE/render" "$ROOT/Resources/AppIcon.png" "$ROOT/docs/App-preview.png"
+"$STAGE/render" "$ROOT/Resources/AppIcon.png" "$ROOT/docs/Layout-picker.png" layout-a-dark
 if [[ -n "${KLW_PREVIEW_QA_DIR:-}" ]]; then
     for scenario in dark slots-assigned-dark layout-a-dark layout-b-dark layout-b-assigned-dark recovery preferences details mac-defaults mac-defaults-blocked mac-defaults-prepare applying keymap-mismatch test-keys; do
         "$STAGE/render" "$ROOT/Resources/AppIcon.png" "$KLW_PREVIEW_QA_DIR/$scenario.png" "$scenario"

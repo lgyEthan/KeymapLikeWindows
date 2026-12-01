@@ -10,6 +10,14 @@ struct PresetSlotTile: View {
 
     private let shape = RoundedRectangle(cornerRadius: 10)
 
+    private var layoutTitle: String {
+        switch preset.layout {
+        case .unassigned: return preset.overrides.isEmpty ? "Home / End" : "Custom keys"
+        case .automatic: return "Preset-GL"
+        case .permutation(let permutation): return permutation.cardTitle
+        }
+    }
+
     var body: some View {
         Button(action: preset.isConfigured ? apply : edit) {
             VStack(alignment: .leading, spacing: 7) {
@@ -21,17 +29,19 @@ struct PresetSlotTile: View {
                     Spacer()
                 }
                 Group {
-                    if preset.isConfigured {
+                    if preset.hasBaseModifiers {
                         ModifierSymbols(keycaps: keycaps) { input in
                             preset.modifierPermutation?.output(for: input) ?? preset.order?.glOutput(for: input) ?? input
                         }
+                    } else if preset.isConfigured {
+                        Image(systemName: "keyboard")
                     } else {
                         Image(systemName: "plus.circle")
                             .font(.system(size: 19, weight: .medium))
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 25)
-                Text(preset.isConfigured ? preset.layout.title(gl: keycaps.glPermutation) : "Add layout")
+                Text(preset.isConfigured ? layoutTitle : "Add layout")
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
@@ -51,7 +61,7 @@ struct PresetSlotTile: View {
         .buttonStyle(.plain)
         .help(preset.isConfigured ? "Apply \(slot.title)" : "Choose a layout for \(slot.title)")
         .accessibilityLabel(preset.isConfigured ? "Apply \(slot.title)" : "Add layout to \(slot.title)")
-        .accessibilityValue(preset.isConfigured ? preset.layout.title(gl: keycaps.glPermutation) : "Empty")
+        .accessibilityValue(preset.isConfigured ? layoutTitle : "Empty")
         .accessibilityAddTraits(active ? .isSelected : [])
         .overlay(alignment: .topTrailing) {
             if preset.isConfigured {
@@ -94,7 +104,8 @@ struct PresetLayoutEditor: View {
     @ObservedObject var model: AppModel
     let slot: Mode
     private let original: PresetLayout
-    private let gl: ModifierPermutation
+    private let glOrder: ExternalKeyboardOrder
+    private let hasOverrides: Bool
     @State private var selection: PresetLayout
     @State private var keycaps: ExternalKeyboardOrder
     @State private var attempted = false
@@ -104,7 +115,8 @@ struct PresetLayoutEditor: View {
         self.slot = slot
         let preset = options.preset(for: slot)
         original = preset.layout
-        gl = (preset.order ?? options.keyboardOrder).glPermutation
+        hasOverrides = !preset.overrides.isEmpty
+        glOrder = preset.order ?? options.keyboardOrder
         _selection = State(initialValue: preset.layout)
         _keycaps = State(initialValue: preset.order ?? options.keyboardOrder)
     }
@@ -114,11 +126,9 @@ struct PresetLayoutEditor: View {
             Text("Choose a layout for \(slot.title)")
                 .font(.title2.weight(.semibold))
 
-            ModifierLayoutPicker(selection: $selection, keycaps: $keycaps, gl: gl)
-
-            if case .automatic = original, selection == original || selection == .permutation(gl) {
-                Text(selection == original ? "Saved Preset-GL can vary by keyboard and side."
-                                           : "This assignment uses the shown mapping on both sides.")
+            ModifierLayoutPicker(selection: $selection, keycaps: $keycaps, glOrder: glOrder)
+            if hasOverrides {
+                Text("Your keyboard-specific overrides apply to these base mappings.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -135,9 +145,10 @@ struct PresetLayoutEditor: View {
                 Spacer()
                 if model.working { ProgressView().controlSize(.small) }
                 Button("Cancel", role: .cancel) { dismiss() }
+                    .foregroundStyle(.primary)
                 Button("Use in \(slot.slotLetter)") { commit(selection) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(selection == .unassigned || selection == original)
+                    .disabled(selection == .unassigned)
             }
         }
         .disabled(model.working)
@@ -157,14 +168,41 @@ struct PresetLayoutEditor: View {
 private struct ModifierLayoutPicker: View {
     @Binding var selection: PresetLayout
     @Binding var keycaps: ExternalKeyboardOrder
-    let gl: ModifierPermutation
+    let glOrder: ExternalKeyboardOrder
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Button {
+                selection = .automatic(glOrder)
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("Preset-GL").font(.headline)
+                        Spacer()
+                        if selection == .automatic(glOrder) { Image(systemName: "checkmark.circle.fill") }
+                    }
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
+                        adaptiveRow(glOrder == .mac ? "MacBook & external" : "MacBook", order: .mac)
+                        if glOrder == .pc {
+                            adaptiveRow("External left", order: .pc)
+                            adaptiveRow("External right", order: .pc, right: true)
+                        }
+                    }
+                    .font(.caption)
+                }
+                .padding(9)
+                .background(profileAccent.opacity(selection == .automatic(glOrder) ? 0.12 : 0.04),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
+                    profileAccent.opacity(selection == .automatic(glOrder) ? 1 : 0.4)))
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selection == .automatic(glOrder) ? .isSelected : [])
             HStack {
-                Text("Physical keys and macOS output")
+                Text("Fixed layouts · both sides")
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Picker("Keycap labels", selection: $keycaps) {
@@ -178,20 +216,28 @@ private struct ModifierLayoutPicker: View {
             }
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(ModifierPermutation.allCases, id: \.self) { permutation in
-                    let selected = selection.displayedPermutation == permutation
-                    let isGL = permutation == gl
-                    let title = isGL ? "Preset-GL" : permutation.cardTitle
+                    let selected = selection == .permutation(permutation)
+                    let title = permutation.cardTitle
                     Button {
                         selection = .permutation(permutation)
                     } label: {
                         ModifierLayoutCard(permutation: permutation, keycaps: keycaps, title: title,
-                                           isGL: isGL, selected: selected)
+                                           selected: selected)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(title)
                     .accessibilityValue(accessibleMapping(for: permutation))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
+            }
+        }
+    }
+
+    private func adaptiveRow(_ label: String, order: ExternalKeyboardOrder, right: Bool = false) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary)
+            ForEach(order.previewInputs, id: \.self) { key in
+                Text("\(order.capTitle(for: key)) → \(order.glOutput(for: key, right: right).symbol)")
             }
         }
     }
@@ -203,40 +249,15 @@ private struct ModifierLayoutPicker: View {
     }
 }
 
-private extension PresetLayout {
-    var displayedPermutation: ModifierPermutation? {
-        switch self {
-        case .unassigned: return nil
-        case .automatic(let order): return order.glPermutation
-        case .permutation(let permutation): return permutation
-        }
-    }
-
-    func title(gl: ModifierPermutation) -> String {
-        switch self {
-        case .unassigned: return "Custom keys"
-        case .automatic: return "Preset-GL"
-        case .permutation(let permutation): return permutation == gl ? "Preset-GL" : permutation.cardTitle
-        }
-    }
-}
-
 private struct ModifierLayoutCard: View {
     @Environment(\.colorScheme) private var colorScheme
     let permutation: ModifierPermutation
     let keycaps: ExternalKeyboardOrder
     let title: String
-    let isGL: Bool
     let selected: Bool
 
-    private var accent: Color {
-        guard isGL else { return .accentColor }
-        return colorScheme == .dark ? Color(red: 0.50, green: 0.72, blue: 1) : profileAccent
-    }
-
-    private var outline: Color {
-        if selected { return accent }
-        return isGL ? accent.opacity(0.55) : Color.primary.opacity(0.13)
+    private var keyColor: Color {
+        colorScheme == .dark ? Color(red: 0.55, green: 0.74, blue: 1) : profileAccent
     }
 
     var body: some View {
@@ -245,12 +266,12 @@ private struct ModifierLayoutCard: View {
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
-                    .foregroundStyle(isGL ? accent : Color.primary)
+                    .foregroundStyle(selected ? keyColor : Color.primary)
                 Spacer(minLength: 0)
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(accent)
+                        .foregroundStyle(keyColor)
                 }
             }
             HStack(spacing: 4) {
@@ -270,8 +291,8 @@ private struct ModifierLayoutCard: View {
                             Text(ExternalKeyboardOrder.mac.capTitle(for: output)).font(.caption2)
                         }
                         .frame(maxWidth: .infinity, minHeight: 34)
-                        .foregroundStyle(changed ? accent : Color.primary)
-                        .background(changed ? accent.opacity(0.11) : Color.primary.opacity(0.06),
+                        .foregroundStyle(changed ? keyColor : Color.primary)
+                        .background(changed ? profileAccent.opacity(0.11) : Color.primary.opacity(0.06),
                                     in: RoundedRectangle(cornerRadius: 5))
                     }
                 }
@@ -279,9 +300,9 @@ private struct ModifierLayoutCard: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity)
-        .background(selected ? accent.opacity(0.09) : Color.primary.opacity(0.025),
+        .background(selected ? profileAccent.opacity(0.09) : Color.primary.opacity(0.025),
                     in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(outline, lineWidth: selected ? 1.5 : 1))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? profileAccent : Color.primary.opacity(0.13), lineWidth: selected ? 1.5 : 1))
         .contentShape(RoundedRectangle(cornerRadius: 8))
     }
 }

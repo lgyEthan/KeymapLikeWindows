@@ -1,5 +1,45 @@
 import Foundation
 
+extension Options {
+    // A preferences sheet can stay open across mode switches and changes made
+    // by another window. Apply the controls edited in that sheet to the latest
+    // journal, including individual keys within a model override.
+    func applyingPreferences(_ draft: Options, editedFrom baseline: Options) -> Options {
+        var result = self
+        func apply<Value: Equatable>(_ path: WritableKeyPath<Options, Value>) {
+            if draft[keyPath: path] != baseline[keyPath: path] { result[keyPath: path] = draft[keyPath: path] }
+        }
+        apply(\.automatic)
+        apply(\.shortcut)
+        apply(\.airPods)
+        apply(\.awdl)
+        apply(\.slackHomeEnd)
+        if draft.keyboardOrder != baseline.keyboardOrder {
+            result.externalKeyboardOrder = draft.keyboardOrder
+            if result.presetA?.order != nil { result.presetA?.order = draft.keyboardOrder }
+        }
+
+        for slot in [Mode.windows, .presetA] {
+            let original = baseline.preset(for: slot), edited = draft.preset(for: slot)
+            var preset = result.preset(for: slot)
+            let previous = preset
+            if edited.homeEnd != original.homeEnd { preset.homeEnd = edited.homeEnd }
+            for id in Set(original.overrides.keys).union(edited.overrides.keys) {
+                let before = original.overrides[id], after = edited.overrides[id]
+                guard before != after else { continue }
+                var value = preset.overrides[id] ?? KeyboardOverride(name: after?.name ?? before?.name ?? id)
+                for key in PresetKey.allCases where before?.keys[key] != after?.keys[key] {
+                    value.keys[key] = after?.keys[key]
+                }
+                if before?.externalOrder != after?.externalOrder { value.externalOrder = after?.externalOrder }
+                preset.overrides[id] = value.isEmpty ? nil : value
+            }
+            if previous != preset { result.setPreset(preset, for: slot) }
+        }
+        return result
+    }
+}
+
 // A controller is handed to one serial worker queue in each process. Every
 // journal operation also uses the interprocess flock; the system backend has
 // immutable paths. No mutable mode state is held in the controller itself.
@@ -53,20 +93,27 @@ final class Controller: @unchecked Sendable {
         }
     }
 
-    func toggleFromShortcut() throws -> Journal {
+    func toggleFromShortcut(expectedRevision: UInt64? = nil) throws -> Journal {
         defer { changed() }
         return try store.withLock {
             var s = try store.load()
+            // A key may be held across a manual mode change or a queued device refresh.
+            if let expectedRevision, s.revision != expectedRevision { return s }
             guard s.options.shortcut, s.phase == .stable else { throw KLFailure("Shortcut is disabled or restoration is required. Open the app.") }
             return try switchLocked(&s, to: s.mode == .game ? s.returnMode : .game, origin: .shortcut, force: false)
         }
     }
-    func updateOptions(_ options: Options, preservingHomeEnd: Bool = false, applyGame: Bool = false) throws -> Journal {
+    func updateOptions(_ options: Options, editedFrom baseline: Options? = nil, applyGame: Bool = false) throws -> Journal {
         defer { changed() }
         return try store.withLock {
             var s = try store.load(create: true)
-            var updated = options
-            if preservingHomeEnd { updated.homeEnd = s.options.homeEnd }
+            let previous = s.options
+            let updated = baseline.map { previous.applyingPreferences(options, editedFrom: $0) } ?? options
+            let clearedB = previous.preset(for: .presetA).isConfigured && !updated.preset(for: .presetA).isConfigured
+            if clearedB && s.phase == .stable {
+                if s.mode == .presetA { _ = try switchLocked(&s, to: .off, origin: .app, force: false) }
+                if s.returnMode == .presetA { s.returnMode = .off }
+            }
             if s.options != updated {
                 if s.phase == .stable && s.mode.isPreset && s.activeOptions.preset(for: s.mode).homeEnd &&
                     (s.options.slackHomeEnd == true) != (updated.slackHomeEnd == true) {
@@ -79,7 +126,22 @@ final class Controller: @unchecked Sendable {
                     s.options = updated; try store.save(&s)
                 }
             }
-            if applyGame { try updateActiveGameOptions(&s) }
+            if applyGame {
+                let airPodsEdited = previous.airPods != updated.airPods, awdlEdited = previous.awdl != updated.awdl
+                do {
+                    try updateActiveGameOptions(&s, airPods: airPodsEdited, awdl: awdlEdited)
+                } catch {
+                    // The first operation can fail before the second one runs.
+                    // Keep verified live choices so a retry sees the pending edits.
+                    if s.phase == .stable {
+                        var confirmed = s.options
+                        if airPodsEdited { confirmed.airPods = s.activeOptions.airPods }
+                        if awdlEdited { confirmed.awdl = s.activeOptions.awdl }
+                        if confirmed != s.options { s.options = confirmed; try store.save(&s) }
+                    }
+                    throw error
+                }
+            }
             // Changing the login/shortcut choice never changes key mappings.
             // A mode's actual option set is recorded separately until the
             // user selects that mode again, preventing hidden changes.
@@ -138,8 +200,8 @@ final class Controller: @unchecked Sendable {
         }
     }
 
-    private func updateActiveGameOptions(_ s: inout Journal, airPods: Bool = true, awdl: Bool = true) throws {
-        guard s.mode == .game, s.phase == .stable else { return }
+    private func updateActiveGameOptions(_ s: inout Journal, airPods: Bool, awdl: Bool) throws {
+        guard s.mode == .game, s.phase == .stable, airPods || awdl else { return }
         try backend.checkConsole()
         if awdl && s.options.awdl != s.activeOptions.awdl {
             let enabled = s.options.awdl
@@ -193,13 +255,23 @@ final class Controller: @unchecked Sendable {
     // The main-window switch changes just the Home/End option. While Windows
     // mode is active, take/restore only the Cocoa binding ownership; do not
     // cycle the HID mappings, game preferences or other resources.
-    func setHomeEnd(_ enabled: Bool) throws -> Journal {
+    func setHomeEnd(_ enabled: Bool, expectedMode: Mode? = nil) throws -> Journal {
         defer { changed() }
         return try store.withLock {
             var s = try store.load(create: true)
             guard s.phase == .stable else { throw KLFailure("Restore the current profile before changing Home/End.") }
+            if let expectedMode, expectedMode != s.mode {
+                throw KLFailure("The active mode changed. Check the selected slot and try Home/End again.")
+            }
             let mode: Mode = s.mode == .presetA ? .presetA : .windows
             var saved = s.options.preset(for: mode)
+            if mode == .presetA, !enabled, saved.homeEnd, !saved.hasKeyboardMappings {
+                _ = try switchLocked(&s, to: .off, origin: .app, force: false)
+                saved.homeEnd = false
+                s.options.setPreset(saved, for: mode)
+                try store.save(&s)
+                return s
+            }
             if !s.mode.isPreset || s.activeOptions.preset(for: mode).homeEnd == enabled {
                 if saved.homeEnd != enabled {
                     saved.homeEnd = enabled; s.options.setPreset(saved, for: mode); try store.save(&s)
@@ -302,13 +374,13 @@ final class Controller: @unchecked Sendable {
                                    blockers: blockers, keyboardHandlers: backend.keyboardEventHandlers())
     }
 
-    private func preflight(_ target: Mode) throws {
+    private func preflight(_ target: Mode, checksModifiers: Bool = true) throws {
         try backend.checkConsole()
         if target != .off {
             let conflicts = try backend.competingTools()
             guard conflicts.isEmpty else { throw KLFailure(conflicts.joined(separator: "\n")) }
         }
-        if target.isPreset, try backend.modifierOverride() {
+        if target.isPreset, checksModifiers, try backend.modifierOverride() {
             throw KLFailure("Non-default modifier-key overrides are set in macOS System Settings. Restore those defaults through System Settings before using this profile. They were not modified.")
         }
     }
@@ -319,7 +391,7 @@ final class Controller: @unchecked Sendable {
             if target == .off && s.error != nil { s.error = nil; try store.save(&s) }
             return s
         }
-        try preflight(target)
+        try preflight(target, checksModifiers: (assignedOptions ?? s.options).preset(for: target).hasModifierAssignments)
         // Do not partially switch via the hotkey when an explicitly
         // administrator-authorized setting needs another authorization.
         if origin != .app, let owned = s.awdl {
@@ -358,9 +430,10 @@ final class Controller: @unchecked Sendable {
         let useBindings = preset.homeEnd && s.options.slackHomeEnd != true
         let home = useBindings ? try binding.plan() : nil
         guard preset.isConfigured else { return }
-        let boot = try backend.bootID(), devices = try backend.keyboards()
-        guard !devices.isEmpty else { throw KLFailure("No keyboard service was visible; no key mapping could be verified.") }
-        for keyboard in devices { try acquire(keyboard, boot: boot, journal: &s) }
+        if preset.hasKeyboardMappings {
+            let boot = try backend.bootID(), devices = try backend.keyboards()
+            for keyboard in devices { try acquire(keyboard, boot: boot, journal: &s) }
+        }
         if let home = home {
             s.binding = home; try store.save(&s)
             try binding.write(home.after, expected: home.before)
@@ -394,7 +467,22 @@ final class Controller: @unchecked Sendable {
         }
         // Record the ownership before even a possibly unverified write.
         try store.save(&s)
-        if merged != keyboard.map { try backend.writeKeyboard(id: keyboard.id, expected: keyboard.map, desired: merged) }
+        guard merged != keyboard.map else { return }
+        do {
+            try backend.writeKeyboard(id: keyboard.id, expected: keyboard.map, desired: merged)
+        } catch {
+            let disconnected = serviceDisappeared(keyboard.id)
+            guard disconnected || error is KeyboardWriteNotAttempted else { throw error }
+            s.keyboards.removeAll { $0.identity == identity }
+            s.observed.removeAll { $0 == identity }
+            try store.save(&s)
+            if !disconnected { throw error }
+        }
+    }
+
+    private func serviceDisappeared(_ id: String) -> Bool {
+        guard let live = try? backend.keyboards(), !live.isEmpty else { return false }
+        return !live.contains { $0.id == id }
     }
 
     private func prefPlan(_ domain: Domain) throws -> [PrefOwner] {
@@ -496,7 +584,10 @@ final class Controller: @unchecked Sendable {
                         if live.map[key] == owner.after[key] { restored[key] = owner.before[key] }
                         else if live.map[key] != owner.before[key] { s.note("An independently changed modifier mapping was preserved.") }
                     }
-                    if restored != live.map { try backend.writeKeyboard(id: live.id, expected: live.map, desired: restored) }
+                    if restored != live.map {
+                        do { try backend.writeKeyboard(id: live.id, expected: live.map, desired: restored) }
+                        catch { if !serviceDisappeared(live.id) { throw error } }
+                    }
                 }
                 // A verified service list no longer contains this registry
                 // ID: the volatile former service no longer owns a map.
@@ -593,10 +684,13 @@ final class Controller: @unchecked Sendable {
 
     // Login startup is optional. During the desktop session an active preset
     // also applies to newly visible keyboard services.
-    func resume(origin: Origin) throws -> Journal {
+    func resume(origin event: Origin) throws -> Journal {
         defer { changed() }
         return try store.withLock {
             var s = try store.load()
+            // Fast user switching can hide a connection event from the inactive
+            // desktop. Reconcile the active preset upon returning to the session.
+            let origin: Origin = event == .sessionActivation ? (s.options.automatic ? .login : .device) : event
             guard origin == .device ? s.wantsKeyboardReconnect : s.options.automatic else { return s }
             if s.phase != .stable {
                 guard origin == .login else { return s }
@@ -619,24 +713,37 @@ final class Controller: @unchecked Sendable {
     private func refreshWindows(_ s: inout Journal) throws {
         let preset = s.activeOptions.preset(for: s.mode)
         guard preset.hasKeyboardMappings else { return }
-        try preflight(s.mode)
+        try backend.checkConsole()
         let boot = try backend.bootID(), devices = try backend.keyboards()
-        guard !devices.isEmpty else { throw KLFailure("No keyboard services are visible for automatic reapplication. Open the app and select Windows when your keyboard is connected.") }
+        // The last keyboard may have been unplugged. Keep the prior evidence
+        // until a nonempty service list can confirm which identities are gone.
+        guard !devices.isEmpty else { return }
         let identities = Set(devices.map { KeyboardIdentity(boot: boot, id: $0.id) })
         let old = s
         // Lost or previous-boot services have lost their volatile mapping;
         // never apply their old baselines to a newly created service.
         s.observed = s.observed.filter { identities.contains($0) }
         s.keyboards = s.keyboards.filter { identities.contains($0.identity) }
-        let new = devices.filter { !s.observed.contains(KeyboardIdentity(boot: boot, id: $0.id)) }
-        if !new.isEmpty {
-            s.phase = .entering; try store.save(&s)
-            do { for keyboard in new { try acquire(keyboard, boot: boot, journal: &s) }; s.phase = .stable }
-            catch { s.phase = .recoveryRequired; s.error = error.localizedDescription; try store.save(&s); throw error }
+        let observed = Set(s.observed)
+        let new = devices.filter {
+            !observed.contains(KeyboardIdentity(boot: boot, id: $0.id)) && !$0.assignments(for: preset).isEmpty
         }
-        let existing = devices.filter { device in !new.contains(where: { $0.id == device.id }) }
-        let drift = existing.contains { !$0.matches(preset) }
-        if drift { s.note("A connected keyboard's mapping differs from this preset. Select it again to apply it.") }
+        if !new.isEmpty {
+            try preflight(s.mode, checksModifiers: preset.hasModifierAssignments)
+            s.phase = .entering; try store.save(&s)
+            var skipped: KeyboardWriteNotAttempted?
+            for keyboard in new {
+                do { try acquire(keyboard, boot: boot, journal: &s) }
+                catch let error as KeyboardWriteNotAttempted { skipped = error }
+                catch { s.phase = .recoveryRequired; throw error }
+            }
+            s.phase = .stable
+            if let skipped { throw skipped }
+        }
+        let drift = devices.contains { observed.contains(KeyboardIdentity(boot: boot, id: $0.id)) && !$0.matches(preset) }
+        let driftNote = "A connected keyboard's mapping differs from this preset. Select it again to apply it."
+        if drift { s.note(driftNote) }
+        else { s.notes.removeAll { $0 == driftNote } }
         if s.options.slackHomeEnd != true, preset.homeEnd, (try? binding.matches()) != true { s.note("Home/End bindings changed outside the app. Select the preset again to reapply them.") }
         s.error = nil
         if s != old { try store.save(&s) }
@@ -684,11 +791,15 @@ final class Controller: @unchecked Sendable {
                 let live = try backend.keyboards()
                 devices = live
                 let assigned = live.filter { !$0.assignments(for: preset).isEmpty }
-                if s.mode.isPreset && (!assigned.isEmpty || preset.hasBaseModifiers) {
+                if s.mode.isPreset && preset.hasKeyboardMappings {
                     let matching = assigned.filter { $0.matches(preset) }.count
                     let readback = KeyboardReadback(matching: matching, total: assigned.count)
                     keyboardReadback = readback
-                    feature("Modifier keys", "\(matching) of \(live.count) keyboard services match", readback.allMatch ? .ok : .attention)
+                    if assigned.isEmpty && !live.isEmpty {
+                        feature("Keyboard mappings", "Waiting for a keyboard with saved overrides", .inactive)
+                    } else {
+                        feature("Modifier keys", "\(matching) of \(assigned.count) assigned keyboard services match", readback.allMatch ? .ok : .attention)
+                    }
                 } else if live.contains(where: \.hasKnownWindowsModifiers) {
                     feature("Modifier keys", "Pre-existing Windows mapping still present", .attention)
                 } else { feature("Modifier keys", "No app-owned Windows profile selected", s.keyboards.isEmpty ? .inactive : .attention) }

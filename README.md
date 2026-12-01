@@ -33,11 +33,13 @@
 **A** comes with **Preset-GL**, and **B** is empty to start. Click either saved slot to use its layout.
 
 1. Click **+** to add a layout or the **pencil** to change one.
-2. Pick one of the six layouts. On each card, the top row shows what you press and the bottom row shows what macOS gets. Use **PC / Mac** to match the preview to your keyboard.
+2. Choose **Preset-GL** for the built-in and external mappings shown, or choose one of the six fixed layouts to apply the same assignments on both sides. On each fixed layout card, the top row shows what you press and the bottom row shows what macOS gets. **PC / Mac** switches the keycap preview.
 3. Click **Use in A** or **Use in B** to save the layout and switch to it.
 
+Earlier versions also labeled a fixed layout **Preset-GL**. If your saved slot now shows **Cycle via Cmd** or **Ctrl ↔ Cmd**, choose **Preset-GL** to use the keyboard-specific base mappings.
+
 <p align="center">
-  <img src="docs/Layout-picker.png" width="480" alt="Six layouts show which key macOS gets when you press each physical key. Preset-GL is highlighted in blue.">
+  <img src="docs/Layout-picker.png" width="480" alt="The layout picker shows Preset-GL and six fixed modifier layouts.">
 </p>
 
 ### Use more than one keyboard
@@ -46,7 +48,11 @@ If you use **Preset-GL** with an external keyboard, go to **Settings → Prefere
 
 To change a few keys for one model, connect the keyboard and open **Settings → Preferences → Keyboard-specific overrides**. Pick the slot and model, then change any of Control, Option, Command, Home, or End. The app uses the slot’s layout with those changes for that model.
 
+If you use a PC keyboard and an external Mac keyboard together, choose **Preset-GL key order** for each model in the same panel. Individual key overrides take precedence over that model’s order.
+
 Click **Save**, then click the slot again to apply the changes.
+
+Clearing the last assignment or Home / End setting in active slot B restores Original. If Game was set to return to B, it will return to Original when B is empty.
 
 ## Move within a line and test input
 
@@ -82,14 +88,14 @@ When you’re done, choose a saved layout (**A** or **B**) or click **Return to 
 
 #### Game shortcut
 
-Turn on **Physical Ctrl + Option + G shortcut** under **Settings → Preferences → Background helper**, then click **Save**. The keys you press depend on the active layout. Use the labels printed on your keyboard.
+Turn on **Physical Ctrl + Option + G shortcut** under **Settings → Preferences → Background helper**, then click **Save**. The table shows the left-hand keys to press, using the labels printed on each keyboard.
 
 | Keyboard | With the initial Preset-GL | In Game with the standard key layout |
 | --- | --- | --- |
 | Mac | **Ctrl + Option + G** | **Ctrl + Option + G** |
 | PC set to Ctrl · Win · Alt | **Ctrl + Win + G** | **Ctrl + Alt + G** |
 
-If you picked a layout from the six cards, use **Ctrl + Option + G** on a Mac keyboard or **Ctrl + Alt + G** on a PC keyboard. The app registers the combination those keys send to macOS. If your connected keyboards need different combinations, use the app to switch modes. Check shortcut status under **Settings → Details**.
+On the right side of a PC keyboard, use **right Ctrl + right Alt + G** with the initial Preset-GL. If you picked one of the six fixed layouts, use **Ctrl + Option + G** on a Mac keyboard or **Ctrl + Alt + G** on a PC keyboard. The app registers the combination those keys send to macOS. If your connected keyboards need different combinations, use the app to switch modes. Check shortcut status under **Settings → Details**.
 
 If you use **Disable AWDL**, switch modes in the app so macOS can ask for admin approval.
 

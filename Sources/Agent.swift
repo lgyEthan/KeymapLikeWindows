@@ -24,19 +24,25 @@ private final class Agent {
     private lazy var shortcut = AgentShortcut(pressed: { [weak self] in self?.hotkeyPressed() },
                                               changed: { [weak self] in self?.publishShortcut() })
     private var shortcutMessage: String?
+    private var shortcutRevision: UInt64?
+    private var queuedShortcutRevision: UInt64?
     var busy = false, pendingPress = false, pendingSync = false
     var pendingOrigin: Origin?
     var debounce: DispatchWorkItem?
     var pressedAt = 0.0, lastFire = 0.0
 
-    func begin(startedAtLogin: Bool) {
-        report.startedAtLogin = startedAtLogin
+    private func installWatcherIfNeeded() {
+        guard deviceWatcher == nil else { return }
         deviceWatcher = KLWatchHIDDevices { [weak self] in self?.scheduleDevice() }
         report.watcher = deviceWatcher != nil
+    }
+    func begin(startedAtLogin: Bool) {
+        report.startedAtLogin = startedAtLogin
+        installWatcherIfNeeded()
         observers.append(DistributedNotificationCenter.default().addObserver(forName: stateChanged, object: nil, queue: .main) { [weak self] _ in self?.syncHotkey() })
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.scheduleDevice() })
-        observers.append(workspace.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.run(.login) })
+        observers.append(workspace.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.run(.sessionActivation) })
         run(startedAtLogin ? .login : .device)
     }
     func publish() {
@@ -49,9 +55,10 @@ private final class Agent {
         let item = DispatchWorkItem { [weak self] in self?.run(.device) }
         debounce = item; DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: item)
     }
-    func run(_ origin: Origin) {
+    func run(_ origin: Origin, expectedRevision: UInt64? = nil) {
         if busy {
-            if origin == .login || pendingOrigin == nil { pendingOrigin = origin }
+            if let expectedRevision { queuedShortcutRevision = expectedRevision }
+            else if origin == .sessionActivation || pendingOrigin == nil { pendingOrigin = origin }
             return
         }
         busy = true; report.message = "Checking mode…"; publish()
@@ -59,7 +66,7 @@ private final class Agent {
         queue.async { [weak self] in
             var failure: String?
             do {
-                if origin == .shortcut { _ = try c.toggleFromShortcut() }
+                if origin == .shortcut { _ = try c.toggleFromShortcut(expectedRevision: expectedRevision) }
                 else { _ = try c.resume(origin: origin) }
             } catch { failure = error.localizedDescription }
             let state = try? c.state()
@@ -74,6 +81,7 @@ private final class Agent {
     }
     func syncHotkey() {
         if busy { pendingSync = true; return }
+        installWatcherIfNeeded()
         busy = true
         let c = controller
         queue.async { [weak self] in
@@ -87,10 +95,15 @@ private final class Agent {
         }
     }
     func continuePending() {
+        if let revision = queuedShortcutRevision {
+            queuedShortcutRevision = nil
+            if shortcutRevision == revision { run(.shortcut, expectedRevision: revision); return }
+        }
         if let next = pendingOrigin { pendingOrigin = nil; pendingSync = false; run(next) }
         else if pendingSync { pendingSync = false; syncHotkey() }
     }
     func unregister() {
+        shortcutRevision = nil
         shortcutMessage = nil
         shortcut.configure(nil)
         report.registered = false
@@ -129,48 +142,45 @@ private final class Agent {
             }
             publish(); return
         }
-        let layout: KeyboardShortcutLayout?
-        if let keyboards = keyboards, !keyboards.isEmpty {
-            let order = state.mode.isPreset ? state.activeOptions.preset(for: state.mode).order : nil
-            layout = KeyboardShortcutLayout.detect(in: keyboards, externalOrder: order ?? state.activeOptions.keyboardOrder)
-        } else {
-            // An active Windows profile might still be using the earlier cycle.
-            layout = state.mode.isPreset ? nil : .original
+        guard let keyboards, !keyboards.isEmpty else {
+            unregister(); report.message = "Shortcut unavailable · keyboard readback unavailable"; publish(); return
         }
-        guard let layout else {
+        let preset = state.mode.isPreset ? state.activeOptions.preset(for: state.mode) : nil
+        guard let chord = GameShortcutChord.detect(in: keyboards, preset: preset) else {
             unregister(); report.message = "Shortcut ambiguous with existing key mappings · use app"; publish(); return
         }
         let wanted: UInt32
-        switch layout {
-        case .original: wanted = UInt32(controlKey | optionKey)
-        case .windows: wanted = UInt32(cmdKey | optionKey)
-        case .legacyWindows: wanted = UInt32(cmdKey | controlKey)
+        let combo: String
+        switch chord {
+        case .controlOption: wanted = UInt32(controlKey | optionKey); combo = "⌃⌥G"
+        case .commandOption: wanted = UInt32(cmdKey | optionKey); combo = "⌘⌥G"
+        case .commandControl: wanted = UInt32(cmdKey | controlKey); combo = "⌘⌃G"
         }
-        let readback = keyboards?.isEmpty != false ? " (key readback unavailable)" : ""
-        shortcutMessage = ["Ctrl + Option + G active" + readback, reconnect].compactMap { $0 }.joined(separator: " · ")
+        shortcutRevision = state.revision
+        shortcutMessage = ["Game shortcut active (macOS \(combo))", reconnect].compactMap { $0 }.joined(separator: " · ")
         shortcut.configure(wanted)
         publishShortcut()
     }
     func hotkeyPressed() {
         let now = ProcessInfo.processInfo.systemUptime
-        guard !busy, !pendingPress, now - lastFire > 0.8 else { return }
+        guard let revision = shortcutRevision, !pendingPress, queuedShortcutRevision == nil, now - lastFire > 0.8 else { return }
         pendingPress = true; pressedAt = now
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.awaitRelease() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.awaitRelease(revision: revision) }
     }
-    func awaitRelease() {
+    func awaitRelease(revision: UInt64) {
         guard pendingPress else { return }
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
         if flags.intersection(modifiers).isEmpty {
             pendingPress = false; lastFire = ProcessInfo.processInfo.systemUptime
-            if !busy { run(.shortcut) }
+            if shortcutRevision == revision { run(.shortcut, expectedRevision: revision) }
         } else if ProcessInfo.processInfo.systemUptime - pressedAt < 8 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.awaitRelease() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.awaitRelease(revision: revision) }
         } else { pendingPress = false; report.lastError = "Release the modifier keys and try again."; publish() }
     }
 }
 
-private final class AgentShortcut {
+final class AgentShortcut {
     enum Status { case starting, registered, unavailable }
 
     private(set) var status = Status.unavailable
@@ -178,10 +188,13 @@ private final class AgentShortcut {
     private var running: UInt32?
     private var process: Process?
     private var stopping = false
+    private let executableURL: URL
     private let pressed: () -> Void
     private let changed: () -> Void
 
-    init(pressed: @escaping () -> Void, changed: @escaping () -> Void) {
+    init(executableURL: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/KeymapShortcut"),
+         pressed: @escaping () -> Void, changed: @escaping () -> Void) {
+        self.executableURL = executableURL
         self.pressed = pressed
         self.changed = changed
     }
@@ -198,7 +211,7 @@ private final class AgentShortcut {
         }
         guard let flags else { return }
         let child = Process()
-        child.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/KeymapShortcut")
+        child.executableURL = executableURL
         child.arguments = [String(flags)]
         child.standardInput = Pipe()
         child.standardError = FileHandle.nullDevice
@@ -223,9 +236,10 @@ private final class AgentShortcut {
                 guard let self, self.process === child else { return }
                 self.process = nil
                 self.running = nil
+                let reconfigure = self.stopping
                 self.stopping = false
                 self.status = .unavailable
-                if self.desired != flags { self.configure(self.desired) }
+                if reconfigure { self.configure(self.desired) }
                 self.changed()
             }
         }
@@ -255,9 +269,8 @@ enum AgentMain {
             // A worker with an older journal decoder must release the lock
             // before it can reload and rewrite records from this version.
             let stopped = try? Store(paths).withLock {
-                guard let previous = AgentReport.running(at: paths.agentStatus),
-                      previous.protocolVersion < agentProtocolVersion,
-                      KLProcessHasKeyboardAgentLock(previous.pid, paths.agentLock.path) else { return false }
+                guard let previous = AgentReport.running(in: paths),
+                      previous.protocolVersion < agentProtocolVersion else { return false }
                 return kill(previous.pid, SIGTERM) == 0
             }
             guard stopped == true else { return }

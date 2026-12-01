@@ -6,7 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 // input-monitoring event tap is installed.
 FOUNDATION_EXPORT NSArray<NSDictionary<NSString *, id> *> * _Nullable KLKeyboardServices(NSError **error);
 FOUNDATION_EXPORT BOOL KLWriteKeyboard(NSString *registryID, NSDictionary<NSString *, NSNumber *> *expected,
-                                      NSDictionary<NSString *, NSNumber *> *desired, NSError **error);
+                                      NSDictionary<NSString *, NSNumber *> *desired, BOOL *attempted, NSError **error);
 FOUNDATION_EXPORT NSString * _Nullable KLBootID(NSError **error);
 FOUNDATION_EXPORT BOOL KLActiveConsoleUser(void);
 FOUNDATION_EXPORT BOOL KLProcessHasKeyboardAgentLock(pid_t pid, NSString *path);

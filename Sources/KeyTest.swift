@@ -99,6 +99,14 @@ final class KeyTestState: ObservableObject {
     @Published var lastInput: String?
     @Published var position = KeyTestSample.position(KeyTestSample.startingRange, in: KeyTestSample.text)
     @Published var keyboards: [Keyboard]?
+    private var watcher: NSObject?
+
+    func startReadingKeymaps() {
+        watcher = KLWatchHIDDevices { [weak self] in self?.readKeymaps() }
+        readKeymaps()
+    }
+
+    func stopReadingKeymaps() { watcher = nil }
 
     func readKeymaps() {
         keyboards = try? SystemBackend(paths: .user()).keyboards()
@@ -271,9 +279,13 @@ struct KeyTestView: View {
                 Button("Reset Sample") { resetCount += 1 }
             }
 
-            if let keyboards = model.keyboards, !keyboards.isEmpty {
-                Divider()
+            Divider()
+            HStack {
                 Text("Effective keyboard assignments").font(.headline)
+                Spacer()
+                Button("Refresh") { model.readKeymaps() }
+            }
+            if let keyboards = model.keyboards, !keyboards.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(keyboards, id: \.id) { keyboard in
@@ -293,6 +305,9 @@ struct KeyTestView: View {
                     .font(.callout)
                 }
                 .frame(maxHeight: 165)
+            } else {
+                Text(model.keyboards == nil ? "Keyboard assignments unavailable" : "No keyboards connected")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
         .padding(20)

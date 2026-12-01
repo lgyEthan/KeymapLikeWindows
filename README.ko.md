@@ -33,11 +33,13 @@
 처음에는 **A**에 **Preset-GL**이 들어 있고 **B**는 비어 있습니다. 배치를 저장한 슬롯을 누르면 바로 그 배치로 바뀝니다.
 
 1. 배치를 추가하려면 **+**, 저장된 배치를 바꾸려면 **연필**을 누릅니다.
-2. 여섯 가지 중 하나를 고릅니다. 카드 위쪽에는 실제로 누르는 키가, 아래쪽에는 Mac이 받는 키가 나옵니다. **PC / Mac**을 눌러 내 키보드에 맞는 미리보기를 볼 수 있습니다.
+2. **Preset-GL**을 고르면 화면에 표시된 내장·외장 키보드별 배치가 적용됩니다. 좌우에 같은 배치를 쓰려면 아래 여섯 가지 고정 배치 중 하나를 고릅니다. 각 카드의 위쪽은 실제로 누르는 키, 아래쪽은 Mac이 받는 키입니다. **PC / Mac**을 누르면 키캡 표시를 바꿀 수 있습니다.
 3. **Use in A** 또는 **Use in B**를 누르면 저장한 배치로 바로 바뀝니다.
 
+이전 버전에서는 일부 고정 배치도 **Preset-GL**로 표시됐습니다. 저장한 슬롯에 **Cycle via Cmd** 또는 **Ctrl ↔ Cmd**가 표시되면, **Preset-GL**을 선택해 키보드별 기본 배치를 사용할 수 있습니다.
+
 <p align="center">
-  <img src="docs/Layout-picker.png" width="480" alt="실제로 누르는 키와 Mac이 받는 키를 보여주는 여섯 가지 배치. Preset-GL은 파란색으로 표시됩니다.">
+  <img src="docs/Layout-picker.png" width="480" alt="Preset-GL과 여섯 가지 고정 보조 키 배치를 보여주는 선택 화면.">
 </p>
 
 ### 키보드를 여러 개 쓸 때
@@ -46,7 +48,11 @@
 
 키보드 한 모델에서만 일부 키를 다르게 쓰려면 키보드를 연결한 뒤 **Settings → Preferences → Keyboard-specific overrides**를 엽니다. 슬롯과 모델을 골라 Control, Option, Command, Home, End를 바꿉니다. 그 모델에서 따로 지정한 키는 슬롯의 기본 배치보다 우선합니다.
 
+PC 키보드와 Mac 배열 외장 키보드를 함께 쓴다면 같은 화면의 **Preset-GL key order**에서 모델별 배열을 고를 수 있습니다. 개별 키를 지정하면 그 키는 모델별 배열보다 우선합니다.
+
 **Save**를 누른 뒤 슬롯을 다시 누르면 새 설정이 적용됩니다.
+
+사용 중인 B 슬롯의 마지막 키 배치나 Home / End 설정을 지우면 Original로 돌아갑니다. Game에서 B로 복귀하도록 되어 있던 경우에도 B가 비면 Original로 돌아갑니다.
 
 ## 줄 이동과 입력 확인
 
@@ -82,14 +88,14 @@ AWDL과 AirPods 옵션은 처음엔 꺼져 있습니다. **Game** 모드의 메�
 
 #### Game 모드 단축키
 
-**Settings → Preferences → Background helper**에서 **Physical Ctrl + Option + G shortcut**을 켜고 **Save**를 누릅니다. 실제로 누를 키는 현재 배치에 따라 달라집니다. 아래 조합은 키보드에 적힌 이름 기준입니다.
+**Settings → Preferences → Background helper**에서 **Physical Ctrl + Option + G shortcut**을 켜고 **Save**를 누릅니다. 아래 표는 키보드 왼쪽 보조 키에 적힌 이름을 기준으로 합니다.
 
 | 키보드 | 초기 Preset-GL을 쓸 때 | Game에서 기본 키 배치로 돌아왔을 때 |
 | --- | --- | --- |
 | Mac 키보드 | **Ctrl + Option + G** | **Ctrl + Option + G** |
 | Ctrl · Win · Alt로 설정한 PC 키보드 | **Ctrl + Win + G** | **Ctrl + Alt + G** |
 
-여섯 카드에서 직접 배치를 골랐다면 Mac 키보드에서는 **Ctrl + Option + G**, PC 키보드에서는 **Ctrl + Alt + G**를 누릅니다. 앱은 이 키들이 macOS에 보내는 조합을 단축키로 등록합니다. 연결된 키보드마다 등록할 조합이 다르면 앱에서 모드를 바꿉니다. 단축키 상태는 **Settings → Details**에서 확인할 수 있습니다.
+초기 Preset-GL에서 PC 키보드 오른쪽 보조 키로 누를 때는 **오른쪽 Ctrl + 오른쪽 Alt + G**를 씁니다. 여섯 고정 배치 중 하나를 골랐다면 Mac 키보드에서는 **Ctrl + Option + G**, PC 키보드에서는 **Ctrl + Alt + G**를 누릅니다. 앱은 이 키들이 macOS에 보내는 조합을 단축키로 등록합니다. 연결된 키보드마다 등록할 조합이 다르면 앱에서 모드를 바꿉니다. 단축키 상태는 **Settings → Details**에서 확인할 수 있습니다.
 
 **Disable AWDL**을 쓰는 경우에는 앱에서 모드를 바꿔 관리자 승인을 진행합니다.
 

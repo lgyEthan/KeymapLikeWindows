@@ -7,7 +7,7 @@ let agentLabel = "com.giyeoklee.keymaplikewindows.agent"
 let stateChanged = Notification.Name("com.giyeoklee.keymaplikewindows.state-changed.\(getuid())")
 let sessionAgentArgument = "--session-agent"
 let loginAgentArgument = "--login-agent"
-let agentProtocolVersion = 7
+let agentProtocolVersion = 8
 
 enum Mode: String, Codable, CaseIterable {
     // Keep the journal's existing identifiers when displaying the two slots.
@@ -23,7 +23,7 @@ enum Mode: String, Codable, CaseIterable {
     }
 }
 enum Phase: String, Codable { case stable, entering, restoring, recoveryRequired = "recovery_required" }
-enum Origin { case app, shortcut, login, device }
+enum Origin { case app, shortcut, login, sessionActivation, device }
 
 struct KLFailure: LocalizedError {
     let message: String
@@ -126,6 +126,9 @@ enum PresetKey: String, Codable, CaseIterable, Hashable {
 struct KeyboardOverride: Codable, Equatable {
     var name: String
     var keys: [PresetKey: PresetKey] = [:]
+    var externalOrder: ExternalKeyboardOrder?
+
+    var isEmpty: Bool { keys.isEmpty && externalOrder == nil }
 }
 
 enum PresetLayout: Equatable {
@@ -141,7 +144,12 @@ struct KeyboardPreset: Codable, Equatable {
     var modifierPermutation: ModifierPermutation? = nil
 
     var hasBaseModifiers: Bool { order != nil || modifierPermutation != nil }
-    var hasKeyboardMappings: Bool { hasBaseModifiers || !overrides.isEmpty }
+    var hasModifierAssignments: Bool {
+        hasBaseModifiers || overrides.values.contains { value in
+            value.keys.keys.contains { $0 == .control || $0 == .option || $0 == .command }
+        }
+    }
+    var hasKeyboardMappings: Bool { hasBaseModifiers || overrides.values.contains { !$0.keys.isEmpty } }
     var isConfigured: Bool { hasKeyboardMappings || homeEnd }
 
     var layout: PresetLayout {
@@ -200,7 +208,6 @@ enum ExternalKeyboardOrder: String, Codable, CaseIterable {
     }
 
     var glModifiers: KeyMap { self == .pc ? pcWindowsModifierMap : modifierMap }
-    var glPermutation: ModifierPermutation { self == .pc ? .reverseCycle : .swapControlCommand }
 
     func glOutput(for input: PresetKey, right: Bool = false) -> PresetKey {
         let side = right ? input.usages.count - 1 : 0
@@ -235,16 +242,16 @@ struct AgentReport: Codable {
     var protocolVersion = agentProtocolVersion
     var startedAtLogin = false
 
-    static func current(at url: URL) -> Self? {
-        guard let report = running(at: url), report.protocolVersion == agentProtocolVersion else { return nil }
+    static func current(in paths: Paths) -> Self? {
+        guard let report = running(in: paths), report.protocolVersion == agentProtocolVersion else { return nil }
         return report
     }
 
-    static func running(at url: URL) -> Self? {
-        guard let (bytes, _) = try? Disk.read(url, maximum: 64 * 1024),
+    static func running(in paths: Paths) -> Self? {
+        guard let (bytes, _) = try? Disk.read(paths.agentStatus, maximum: 64 * 1024),
               let report = try? JSONDecoder().decode(Self.self, from: bytes),
               report.pid > 0,
-              kill(report.pid, 0) == 0 else { return nil }
+              KLProcessHasKeyboardAgentLock(report.pid, paths.agentLock.path) else { return nil }
         return report
     }
 }
@@ -255,13 +262,22 @@ struct Keyboard: Codable, Equatable {
     var map: KeyMap
     var builtIn: Bool? = nil
     var modelID: String? = nil
+    // Some MacBook keyboards publish zero vendor and product IDs.
+    var overrideID: String? { modelID ?? (builtIn == true ? "built-in" : nil) }
+
+    func glOrder(for preset: KeyboardPreset) -> ExternalKeyboardOrder? {
+        guard case .automatic(let defaultOrder) = preset.layout else { return nil }
+        if builtIn == true { return .mac }
+        return overrideID.flatMap { preset.overrides[$0]?.externalOrder } ?? defaultOrder
+    }
 
     func assignments(for preset: KeyboardPreset) -> KeyMap {
-        var result = preset.modifierPermutation?.mapping ?? preset.order.map { windowsModifiers(externalOrder: $0) } ?? [:]
-        if preset.order != nil {
+        var result = preset.modifierPermutation?.mapping ?? [:]
+        if let order = glOrder(for: preset) {
+            result = order.glModifiers
             for usage in optionKeyUsages where result[String(usage)] == nil { result[String(usage)] = usage }
         }
-        if let modelID, let override = preset.overrides[modelID] {
+        if let overrideID, let override = preset.overrides[overrideID] {
             for (key, output) in override.keys where key.destinations.contains(output) {
                 for (source, destination) in zip(key.usages, output.usages) { result[String(source)] = destination }
             }
@@ -285,28 +301,43 @@ struct Keyboard: Codable, Equatable {
     }
 }
 
-enum KeyboardShortcutLayout: CaseIterable {
-    case original, windows, legacyWindows
+enum GameShortcutChord: CaseIterable {
+    case controlOption, commandOption, commandControl
 
-    static func detect(in keyboards: [Keyboard], externalOrder: ExternalKeyboardOrder) -> Self? {
-        guard !keyboards.isEmpty else { return nil }
-        let control = PresetKey.control.usages
-        let option = PresetKey.option.usages
-        return allCases.first { layout in
-            let expected: [PresetKey]
-            switch layout {
-            case .original: expected = [.control, .option]
-            case .windows: expected = [.command, .option]
-            case .legacyWindows: expected = [.command, .control]
+    private var keys: Set<PresetKey> {
+        switch self {
+        case .controlOption: return [.control, .option]
+        case .commandOption: return [.command, .option]
+        case .commandControl: return [.command, .control]
+        }
+    }
+
+    static func detect(in keyboards: [Keyboard], preset: KeyboardPreset? = nil) -> Self? {
+        var common: Self?
+        for keyboard in keyboards {
+            let physicalG: UInt64 = 0x70000000A
+            guard (keyboard.map[String(physicalG)] ?? physicalG) == physicalG else { return nil }
+
+            // Adaptive GL uses the middle physical modifier on the left of a PC
+            // keyboard, and right Alt on its right side. Fixed layouts always
+            // use the physical Option/Alt keys on both sides.
+            var partners = PresetKey.option.usages
+            if let preset, keyboard.glOrder(for: preset) == .pc {
+                partners[0] = PresetKey.command.usages[0]
             }
-            return keyboards.allSatisfy { keyboard in
-                if layout == .windows, keyboard.matchesWindowsModifiers(externalOrder: externalOrder) { return true }
-                return control.indices.allSatisfy { side in
-                    let outputs = [control[side], option[side]].map { keyboard.map[String($0)] ?? $0 }
-                    return Set(outputs) == Set(expected.map { $0.usages[side] })
+            func commonOutput(for sources: [UInt64]) -> PresetKey? {
+                let outputs = sources.map { keyboard.map[String($0)] ?? $0 }
+                return [PresetKey.control, .option, .command].first { key in
+                    outputs.allSatisfy { key.usages.contains($0) }
                 }
             }
+            guard let first = commonOutput(for: PresetKey.control.usages),
+                  let second = commonOutput(for: partners),
+                  let chord = allCases.first(where: { $0.keys == [first, second] }),
+                  common == nil || common == chord else { return nil }
+            common = chord
         }
+        return common
     }
 }
 

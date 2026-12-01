@@ -31,13 +31,26 @@ struct AppNotice {
     private lazy var controller = Controller(paths: paths, backend: SystemBackend(paths: paths))
     private var observer: NSObjectProtocol?
     private var agentObserver: NSObjectProtocol?
+    private var deviceWatcher: NSObject?
+    private var deviceRefresh: DispatchWorkItem?
+    private var refreshPending = false
     private var sessionAgent: Process?
+    private var retiringLoginAgent: DispatchSourceProcess?
     private var attemptedSessionAgent = false
     private var keyTester: NSRunningApplication?
     @Published private(set) var openingKeyTester = false
 
     init(previewOnly: Bool = false) {
         if previewOnly { return }
+        deviceWatcher = KLWatchHIDDevices { [weak self] in
+            guard let self, self.snapshot?.journal.needsKeyboardAgent != true else { return }
+            // Original and inactive slots can have no helper to announce a
+            // new keyboard to the model picker.
+            self.deviceRefresh?.cancel()
+            let item = DispatchWorkItem { [weak self] in self?.refresh(preservingNotice: true) }
+            self.deviceRefresh = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
+        }
         observer = DistributedNotificationCenter.default().addObserver(forName: stateChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.refresh(preservingNotice: true) }
         }
@@ -46,6 +59,7 @@ struct AppNotice {
         }
     }
     deinit {
+        retiringLoginAgent?.cancel()
         if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
         if let agentObserver { DistributedNotificationCenter.default().removeObserver(agentObserver) }
     }
@@ -74,11 +88,16 @@ struct AppNotice {
                 self.working = false
                 self.refreshAgent()
                 afterward?(completed)
+                if self.refreshPending {
+                    self.refreshPending = false
+                    self.refresh(preservingNotice: true)
+                }
             }
         }
     }
 
     func refresh(preservingNotice: Bool = false) {
+        if working { refreshPending = true; return }
         execute({ try $0.preferLiveHomeEnd() }, clearNotice: !preservingNotice)
     }
 
@@ -152,8 +171,9 @@ struct AppNotice {
     }
 
     func changeHomeEnd(_ enabled: Bool) {
+        guard let displayedMode = snapshot?.journal.mode else { return }
         execute({
-            _ = try $0.setHomeEnd(enabled)
+            _ = try $0.setHomeEnd(enabled, expectedMode: displayedMode)
             if enabled { try $0.preferLiveHomeEnd() }
         }) { [weak self] result in
             guard let self, case .success = result, let state = self.snapshot?.journal,
@@ -167,14 +187,19 @@ struct AppNotice {
     }
 
     func enableLiveHomeEnd() {
-        guard var options = snapshot?.journal.options else { return }
+        guard let baseline = snapshot?.journal.options else { return }
+        var options = baseline
         options.slackHomeEnd = true
-        save(options)
+        save(options, editedFrom: baseline)
     }
 
     func retrySessionAgent() {
         attemptedSessionAgent = false
-        refreshAgent()
+        if AgentReport.current(in: paths) != nil {
+            execute({ try $0.resume(origin: .device) })
+        } else {
+            refreshAgent()
+        }
     }
 
     func repairLoginStartup() {
@@ -193,20 +218,47 @@ struct AppNotice {
         if enabled {
             if service.status == .notRegistered || service.status == .notFound { try service.register() }
         } else if service.status == .enabled || service.status == .requiresApproval {
+            if snapshot?.journal.needsKeyboardAgent == true, let worker = AgentReport.running(in: paths), worker.startedAtLogin {
+                // launchd may finish stopping this worker after unregister returns.
+                // Once its lock is released, continue serving the current preset.
+                retiringLoginAgent?.cancel()
+                let pid = worker.pid
+                let exit = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+                exit.setEventHandler { [weak self] in
+                    Task { @MainActor in
+                        guard let self, self.retiringLoginAgent?.handle == UInt(pid) else { return }
+                        self.retiringLoginAgent?.cancel()
+                        self.retiringLoginAgent = nil
+                        self.attemptedSessionAgent = false
+                        self.refreshAgent()
+                    }
+                }
+                retiringLoginAgent = exit
+                exit.resume()
+            }
             try service.unregister()
         }
     }
 
-    func save(_ options: Options) {
-        execute({ _ = try $0.updateOptions(options, preservingHomeEnd: true, applyGame: true) }) { [weak self] result in
-            guard let self, case .success = result else { return }
+    func save(_ options: Options, editedFrom baseline: Options, completion: ((Options, Bool) -> Void)? = nil) {
+        execute({ _ = try $0.updateOptions(options, editedFrom: baseline, applyGame: true) }) { [weak self] result in
+            guard let self, let saved = self.snapshot?.journal.options else { return }
             do {
-                try self.manageAgent(options.automatic)
+                try self.manageAgent(saved.automatic)
             }
             catch {
-                self.notice = AppNotice(kind: .warning, text: "Could not update the login helper. \(error.localizedDescription)")
+                var message = "Could not update the login helper. \(error.localizedDescription)"
+                if case .failure(let operationError) = result { message = operationError.localizedDescription + "\n" + message }
+                self.notice = AppNotice(kind: .warning, text: message)
+                self.refreshAgent()
+                completion?(saved, false)
+                return
             }
             self.refreshAgent()
+            switch result {
+            case .success: completion?(saved, true)
+            case .failure: completion?(saved, false)
+            }
         }
     }
 
@@ -239,8 +291,10 @@ struct AppNotice {
             agentMessage = "Off"
             return
         }
-        if let report = AgentReport.current(at: paths.agentStatus) {
-            agentNeedsAttention = report.lastError != nil
+        if let report = AgentReport.current(in: paths) {
+            if let state = snapshot?.journal, state.phase == .stable && state.wantsKeyboardReconnect {
+                agentNeedsAttention = report.lastError != nil || !report.watcher
+            }
             let origin = report.startedAtLogin ? "Started at login" : "Running in this session"
             agentMessage = report.lastError ?? "\(report.message) · \(origin)"
             slackHomeEndStatus = report.slackHomeEnd
@@ -601,7 +655,9 @@ struct SettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: AppModel
+    @State private var baseline: Options
     @State private var draft: Options
+    @State private var attemptedSave = false
     @State private var tab: Tab
     @State private var removePresented = false
     @State private var resetPresented = false
@@ -616,6 +672,7 @@ struct SettingsView: View {
 
     init(model: AppModel, options: Options, initialTab: Tab = .preferences) {
         self.model = model
+        _baseline = State(initialValue: options)
         _draft = State(initialValue: options)
         _tab = State(initialValue: initialTab)
         _editingPreset = State(initialValue: model.snapshot?.journal.mode == .presetA ? .presetA : .windows)
@@ -648,6 +705,18 @@ struct SettingsView: View {
                             }
                         }
                         if let id = selectedKeyboard, let name = keyboardModels[id] {
+                            if editedPreset.order != nil && id != "built-in" &&
+                                model.snapshot?.devices.contains(where: { $0.overrideID == id && $0.builtIn == true }) != true {
+                                Picker("Preset-GL key order", selection: Binding(
+                                    get: { editedPreset.overrides[id]?.externalOrder },
+                                    set: { order in editOverride(id: id, name: name) { $0.externalOrder = order } }
+                                )) {
+                                    Text("Use preset").tag(nil as ExternalKeyboardOrder?)
+                                    ForEach(ExternalKeyboardOrder.allCases, id: \.self) { order in
+                                        Text(order.title).tag(Optional(order))
+                                    }
+                                }
+                            }
                             ForEach(PresetKey.allCases, id: \.self) { key in
                                 Picker(key.rawValue, selection: overrideBinding(for: key, id: id, name: name)) {
                                     Text("Use preset").tag(nil as PresetKey?)
@@ -700,7 +769,7 @@ struct SettingsView: View {
     private var keyboardModels: [String: String] {
         var models = editedPreset.overrides.mapValues(\.name)
         for keyboard in model.snapshot?.devices ?? [] {
-            if let id = keyboard.modelID { models[id] = keyboard.name }
+            if let id = keyboard.overrideID { models[id] = keyboard.name }
         }
         return models
     }
@@ -713,12 +782,16 @@ struct SettingsView: View {
 
     private func overrideBinding(for key: PresetKey, id: String, name: String) -> Binding<PresetKey?> {
         Binding(get: { editedPreset.overrides[id]?.keys[key] }, set: { output in
-            editPreset { preset in
-                var value = preset.overrides[id] ?? KeyboardOverride(name: name)
-                value.keys[key] = output
-                preset.overrides[id] = value.keys.isEmpty ? nil : value
-            }
+            editOverride(id: id, name: name) { $0.keys[key] = output }
         })
+    }
+
+    private func editOverride(id: String, name: String, _ update: (inout KeyboardOverride) -> Void) {
+        editPreset { preset in
+            var value = preset.overrides[id] ?? KeyboardOverride(name: name)
+            update(&value)
+            preset.overrides[id] = value.isEmpty ? nil : value
+        }
     }
 
     private var details: some View {
@@ -787,6 +860,9 @@ struct SettingsView: View {
             }
             .frame(maxHeight: .infinity)
 
+            if tab == .preferences, attemptedSave, let notice = model.notice, notice.kind == .warning {
+                NoticeBanner(notice: notice)
+            }
             HStack {
                 switch tab {
                 case .preferences:
@@ -794,7 +870,16 @@ struct SettingsView: View {
                         .disabled(model.working || model.snapshot == nil)
                     Spacer()
                     Button("Cancel", role: .cancel) { dismiss() }
-                    Button("Save") { model.save(draft); dismiss() }
+                    Button("Save") {
+                        attemptedSave = true
+                        model.save(draft, editedFrom: baseline) { stored, success in
+                            if success { dismiss() }
+                            else {
+                                draft = stored.applyingPreferences(draft, editedFrom: baseline)
+                                baseline = stored
+                            }
+                        }
+                    }
                         .keyboardShortcut(.defaultAction)
                         .disabled(model.working || model.snapshot == nil)
                 case .details:
@@ -854,7 +939,7 @@ struct MainView: View {
     private var homeEnd: Binding<Bool> {
         Binding(get: {
             guard let state else { return true }
-            return state.options.preset(for: state.mode).homeEnd
+            return state.mode.isPreset ? state.activeOptions.preset(for: state.mode).homeEnd : state.options.homeEnd
         }, set: { model.changeHomeEnd($0) })
     }
 
@@ -862,15 +947,20 @@ struct MainView: View {
         guard !recovery, let snapshot = model.snapshot else { return nil }
         switch snapshot.journal.mode {
         case .windows, .presetA:
+            let slot = snapshot.journal.mode
+            let preset = snapshot.journal.activeOptions.preset(for: slot)
+            if preset != snapshot.journal.options.preset(for: slot) {
+                return AppNotice(kind: .information, text: "Select Slot \(slot.slotLetter) to apply saved changes")
+            }
             guard let readback = snapshot.keyboardReadback else {
-                let preset = snapshot.journal.activeOptions.preset(for: snapshot.journal.mode)
-                if !preset.hasBaseModifiers && preset.overrides.isEmpty {
+                if !preset.hasKeyboardMappings {
                     return AppNotice(kind: .information, text: preset.homeEnd ? "Home / End selected" : "Slot B is empty")
                 }
                 return AppNotice(kind: .warning, text: "Keymap readback unavailable")
             }
             guard readback.total > 0 else {
-                return AppNotice(kind: .warning, text: "No keyboard services visible")
+                return snapshot.devices.isEmpty ? AppNotice(kind: .warning, text: "No keyboards connected")
+                    : AppNotice(kind: .information, text: "Waiting for a keyboard with saved overrides")
             }
             if readback.allMatch {
                 return AppNotice(kind: .success, text: "Modifier keys verified · \(readback.matching)/\(readback.total)")
@@ -1057,7 +1147,7 @@ struct MainView: View {
         }
         .onAppear { if model.snapshot == nil && !model.working { model.refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.refreshAgent()
+            model.refresh(preservingNotice: true)
         }
     }
 }
@@ -1121,7 +1211,11 @@ private struct TestKeysApp: App {
 
     var body: some Scene {
         Window("Test Keys", id: "test-keys") {
-            KeyTestView(model: keys).task { keys.readKeymaps() }
+            KeyTestView(model: keys)
+                .onAppear { keys.startReadingKeymaps() }
+                .onDisappear { keys.stopReadingKeymaps() }
+                .onReceive(DistributedNotificationCenter.default().publisher(for: stateChanged)) { _ in keys.readKeymaps() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in keys.readKeymaps() }
         }
         .windowResizability(.contentSize)
         .commands { CommandGroup(replacing: .newItem) { } }
