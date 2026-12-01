@@ -93,11 +93,11 @@ AWDL과 AirPods 옵션은 처음엔 꺼져 있습니다. **Game** 모드의 메�
 
 **Disable AWDL**을 쓰는 경우에는 앱에서 모드를 바꿔 관리자 승인을 진행합니다.
 
-## 로그인 시 자동 적용
+## 키보드 재연결과 로그인 시 자동 적용
 
-배치를 적용하고 나면 앱 창을 닫아도 됩니다. Live Home / End는 키보드 도우미를 통해 계속 쓸 수 있습니다.
+배치를 적용하고 나면 앱 창을 닫아도 됩니다. 현재 로그인 세션에서는 새 키보드를 연결하면 도우미가 활성 프리셋을 적용합니다. Live Home / End를 켜 둔 경우 이 기능도 계속 쓸 수 있습니다.
 
-로그인하거나 키보드를 다시 연결할 때도 같은 배치를 쓰려면 **Settings → Preferences → Background helper**에서 **Reapply at login and keyboard reconnect**를 켜고 **Save**를 누릅니다. macOS가 요청하면 로그인 항목을 허용합니다.
+로그인할 때 도우미를 자동으로 시작하려면 **Settings → Preferences → Background helper**에서 **Reapply at login**을 켜고 **Save**를 누릅니다. macOS가 요청하면 로그인 항목을 허용합니다.
 
 ## 복원과 제거
 

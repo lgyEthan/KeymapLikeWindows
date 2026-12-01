@@ -93,11 +93,11 @@ If you picked a layout from the six cards, use **Ctrl + Option + G** on a Mac ke
 
 If you use **Disable AWDL**, switch modes in the app so macOS can ask for admin approval.
 
-## Reapply at login
+## Reconnect keyboards and reapply at login
 
-Once you’ve applied a layout, you can close the main window. The keyboard helper keeps Live Home / End working.
+Once you’ve applied a layout, you can close the main window. During the current login session, the keyboard helper applies the active preset to newly connected keyboards and keeps Live Home / End working when enabled.
 
-Open **Settings → Preferences → Background helper**, turn on **Reapply at login and keyboard reconnect**, and click **Save**. Allow the login item if macOS asks.
+To start the helper automatically after signing in, open **Settings → Preferences → Background helper**, turn on **Reapply at login**, and click **Save**. Allow the login item if macOS asks.
 
 ## Restore or uninstall
 

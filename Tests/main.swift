@@ -293,8 +293,8 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         try f.original()
     }),
     ("a saved AppKit-only choice remains in place when opening the app", { f in
-        try f.options { $0.slackHomeEnd = false }
-        let state = try f.controller.select(.windows)
+        try f.options { $0.slackHomeEnd = false; $0.presetA = KeyboardPreset(homeEnd: true) }
+        let state = try f.controller.select(.presetA)
         try f.controller.preferLiveHomeEnd()
         try expect(try f.controller.state().revision == state.revision, "explicit fallback is left alone")
         try expect(try !f.controller.state().needsKeyboardAgent && f.controller.binding.matches(), "Cocoa keeps working without a session worker")
@@ -799,17 +799,37 @@ let cases: [(String, (Fixture) throws -> Void)] = [
     ("refresh failure restores previous defaults and refreshes again", { f in
         f.backend.failAfter = "refresh-\(Domain.airDrop.rawValue)"; try fails { _ = try f.controller.select(.game) }; try f.original()
     }),
-    ("keyboard reconnect uses new service baseline", { f in
-        try f.options { $0.automatic = true }; _ = try f.controller.select(.windows)
-        f.backend.devices.removeValue(forKey: "101")
-        let fresh = Keyboard(id: "203", name: "Reconnected external keyboard", map: [String(0x700000039): 0x70000003A], builtIn: false)
-        f.backend.devices[fresh.id] = fresh; _ = try f.controller.resume(origin: .device); try f.mapped()
-        try expect(f.backend.devices[fresh.id]?.map[String(0x7000000E3)] == 0x7000000E2, "reconnected device gets the external layout")
+    ("Preset-GL applies on connection and reconnection with login startup off", { f in
+        try f.options { $0.homeEnd = false }
+        let applied = try f.controller.select(.windows)
+        try expect(applied.needsKeyboardAgent && !applied.options.automatic, "active mappings start the session helper")
+        let builtIn = f.backend.devices
+        f.backend.calls = []
+        let map = [String(0x700000039): UInt64(0x70000003A)]
+        let first = Keyboard(id: "203", name: "External keyboard", map: map, builtIn: false)
+        f.backend.devices[first.id] = first
+        _ = try f.controller.resume(origin: .login)
+        try expect(f.backend.devices[first.id] == first, "login startup stays off")
+        _ = try f.controller.resume(origin: .device); try f.mapped()
+        try expect(f.backend.devices[first.id]?.map[String(0x7000000E0)] == 0x7000000E3, "physical Ctrl emits Command")
+        try expect(f.backend.devices[first.id]?.map[String(0x7000000E3)] == 0x7000000E2, "physical Win emits Option")
+
+        f.backend.devices.removeValue(forKey: first.id)
+        _ = try f.controller.resume(origin: .device)
+        try expect(f.backend.devices == builtIn, "disconnect leaves built-in mappings intact")
+        let fresh = Keyboard(id: "204", name: first.name, map: map, builtIn: false)
+        f.backend.devices[fresh.id] = fresh
+        let reconnected = try f.controller.resume(origin: .device)
+        try f.mapped()
+        try expect(reconnected.mode == .windows && f.backend.calls == ["keyboard-203", "keyboard-204"],
+                   "only the new keyboard services were mapped and the slot stayed selected")
         _ = try f.controller.select(.off)
-        try expect(f.backend.devices[fresh.id] == fresh && f.backend.devices["102"] == f.originalDevices["102"], "restore fresh service baseline")
+        let restored = try f.controller.resume(origin: .device)
+        try expect(!restored.needsKeyboardAgent && f.backend.devices[fresh.id] == fresh, "Original restores the new service baseline")
+        try expect(f.backend.devices.filter { $0.key != fresh.id } == f.originalDevices, "Original restores built-in baselines")
     }),
-    ("automatic refresh does not override user edits on observed devices", { f in
-        try f.options { $0.automatic = true }; _ = try f.controller.select(.windows)
+    ("a device refresh does not override user edits on observed devices", { f in
+        _ = try f.controller.select(.windows)
         let source = String(0x7000000E0); f.backend.devices["101"]?.map[source] = 0x7000000E4
         _ = try f.controller.resume(origin: .device); try expect(f.backend.devices["101"]?.map[source] == 0x7000000E4, "automatic refresh preserves external edit")
         _ = try f.controller.select(.windows); try f.mapped(); _ = try f.controller.select(.off)
@@ -932,7 +952,7 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         try f.controller.store.withLock { var state = try f.controller.store.load(); state.phase = .entering; try f.controller.store.save(&state) }
         _ = try f.controller.resume(origin: .login); try f.original()
     }),
-    ("without approved automatic option no reapplication", { f in
+    ("without the login option no login reapplication", { f in
         _ = try f.controller.select(.windows); let calls = f.backend.calls.count
         f.backend.devices["101"]?.map = [:]; _ = try f.controller.resume(origin: .login)
         try expect(f.backend.calls.count == calls && f.backend.devices["101"]?.map == [:], "no automatic writes")

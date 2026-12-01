@@ -37,8 +37,7 @@ private final class Agent {
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.scheduleDevice() })
         observers.append(workspace.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.run(.login) })
-        if startedAtLogin { run(.login) }
-        else { syncHotkey() }
+        run(startedAtLogin ? .login : .device)
     }
     func publish() {
         report.updated = Date().timeIntervalSince1970
@@ -117,12 +116,16 @@ private final class Agent {
             return
         }
         guard state.phase == .stable else { unregister(); report.message = "Restoration required · open app"; publish(); return }
+        let reconnect = state.wantsKeyboardReconnect
+            ? (report.watcher ? "Keyboard reconnect active" : "Keyboard reconnect watcher unavailable") : nil
         guard state.options.shortcut else {
             unregister()
-            if state.options.automatic {
-                report.message = report.watcher ? "Login & reconnect helper active" : "Login helper active · reconnect watcher unavailable"
+            if let reconnect {
+                report.message = reconnect
+            } else if state.options.automatic {
+                report.message = "Login helper active"
             } else {
-                report.message = state.options.slackHomeEnd == true ? "Live Home / End helper enabled" : "Helper disabled"
+                report.message = "Live Home / End helper enabled"
             }
             publish(); return
         }
@@ -143,9 +146,8 @@ private final class Agent {
         case .windows: wanted = UInt32(cmdKey | optionKey)
         case .legacyWindows: wanted = UInt32(cmdKey | controlKey)
         }
-        let auto = state.options.automatic ? (report.watcher ? " · auto reapply" : " · login only") : ""
         let readback = keyboards?.isEmpty != false ? " (key readback unavailable)" : ""
-        shortcutMessage = "Ctrl + Option + G active" + auto + readback
+        shortcutMessage = ["Ctrl + Option + G active" + readback, reconnect].compactMap { $0 }.joined(separator: " · ")
         shortcut.configure(wanted)
         publishShortcut()
     }

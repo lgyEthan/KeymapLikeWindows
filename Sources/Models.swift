@@ -7,7 +7,7 @@ let agentLabel = "com.giyeoklee.keymaplikewindows.agent"
 let stateChanged = Notification.Name("com.giyeoklee.keymaplikewindows.state-changed.\(getuid())")
 let sessionAgentArgument = "--session-agent"
 let loginAgentArgument = "--login-agent"
-let agentProtocolVersion = 6
+let agentProtocolVersion = 7
 
 enum Mode: String, Codable, CaseIterable {
     // Keep the journal's existing identifiers when displaying the two slots.
@@ -141,7 +141,8 @@ struct KeyboardPreset: Codable, Equatable {
     var modifierPermutation: ModifierPermutation? = nil
 
     var hasBaseModifiers: Bool { order != nil || modifierPermutation != nil }
-    var isConfigured: Bool { hasBaseModifiers || homeEnd || !overrides.isEmpty }
+    var hasKeyboardMappings: Bool { hasBaseModifiers || !overrides.isEmpty }
+    var isConfigured: Bool { hasKeyboardMappings || homeEnd }
 
     var layout: PresetLayout {
         get {
@@ -481,7 +482,8 @@ struct Journal: Codable, Equatable {
     var wantsLiveHomeEnd: Bool {
         phase == .stable && mode.isPreset && activeOptions.preset(for: mode).homeEnd && options.slackHomeEnd == true
     }
-    var needsKeyboardAgent: Bool { options.automatic || options.shortcut || wantsLiveHomeEnd }
+    var wantsKeyboardReconnect: Bool { mode.isPreset && activeOptions.preset(for: mode).hasKeyboardMappings }
+    var needsKeyboardAgent: Bool { options.automatic || options.shortcut || wantsLiveHomeEnd || wantsKeyboardReconnect }
     mutating func note(_ text: String) { if !notes.contains(text) { notes.append(text) } }
 
     func validate(installation expected: String) throws {

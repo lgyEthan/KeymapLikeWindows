@@ -591,13 +591,13 @@ final class Controller: @unchecked Sendable {
         try store.save(&s)
     }
 
-    // Called by the authorized login helper once on launch and on actual
-    // device/session events. Never poll or override an edited existing map.
+    // Login startup is optional. During the desktop session an active preset
+    // also applies to newly visible keyboard services.
     func resume(origin: Origin) throws -> Journal {
         defer { changed() }
         return try store.withLock {
             var s = try store.load()
-            guard s.options.automatic else { return s }
+            guard origin == .device ? s.wantsKeyboardReconnect : s.options.automatic else { return s }
             if s.phase != .stable {
                 guard origin == .login else { return s }
                 return try switchLocked(&s, to: .off, origin: .login, force: false)
@@ -618,7 +618,7 @@ final class Controller: @unchecked Sendable {
     }
     private func refreshWindows(_ s: inout Journal) throws {
         let preset = s.activeOptions.preset(for: s.mode)
-        guard preset.hasBaseModifiers || !preset.overrides.isEmpty else { return }
+        guard preset.hasKeyboardMappings else { return }
         try preflight(s.mode)
         let boot = try backend.bootID(), devices = try backend.keyboards()
         guard !devices.isEmpty else { throw KLFailure("No keyboard services are visible for automatic reapplication. Open the app and select Windows when your keyboard is connected.") }

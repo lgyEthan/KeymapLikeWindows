@@ -673,7 +673,7 @@ struct SettingsView: View {
                 }
             }
             Section("Background helper") {
-                Toggle("Reapply at login and keyboard reconnect", isOn: $draft.automatic)
+                Toggle("Reapply at login", isOn: $draft.automatic)
                 Toggle("Physical Ctrl + Option + G shortcut", isOn: $draft.shortcut)
                 if model.approvalNeeded {
                     Button("Allow in System Settings…") { model.openLoginSettings() }
