@@ -80,7 +80,18 @@ The AWDL and AirPods options are off by default. Turn them on in the main window
 
 When you’re done, choose a saved layout (**A** or **B**) or click **Return to original**. The app restores the settings that Game changed and reopens Magnet if it was running before the match.
 
-To switch into and out of Game with a shortcut, turn on **Physical Ctrl + Option + G shortcut** under **Settings → Preferences → Background helper** and click **Save**. Switch modes in the app when AWDL needs admin approval.
+#### Game shortcut
+
+Turn on **Physical Ctrl + Option + G shortcut** under **Settings → Preferences → Background helper**, then click **Save**. The keys you press depend on the active layout. Use the labels printed on your keyboard.
+
+| Keyboard | With the initial Preset-GL | In Game with the standard key layout |
+| --- | --- | --- |
+| Mac | **Ctrl + Option + G** | **Ctrl + Option + G** |
+| PC set to Ctrl · Win · Alt | **Ctrl + Win + G** | **Ctrl + Alt + G** |
+
+If you picked a layout from the six cards, use **Ctrl + Option + G** on a Mac keyboard or **Ctrl + Alt + G** on a PC keyboard. The app registers the combination those keys send to macOS. If your connected keyboards need different combinations, use the app to switch modes. Check shortcut status under **Settings → Details**.
+
+If you use **Disable AWDL**, switch modes in the app so macOS can ask for admin approval.
 
 ## Reapply at login
 

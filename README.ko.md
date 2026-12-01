@@ -80,7 +80,18 @@ AWDL과 AirPods 옵션은 처음엔 꺼져 있습니다. **Game** 모드의 메�
 
 게임이 끝나면 배치를 저장해 둔 **A**나 **B**, 또는 **Return to original**을 누릅니다. Game이 바꾼 설정을 되돌리고, 게임 전에 실행 중이던 Magnet도 다시 엽니다.
 
-단축키로 Game 모드를 켜고 끄려면 **Settings → Preferences → Background helper**에서 **Physical Ctrl + Option + G shortcut**을 켜고 **Save**를 누릅니다. AWDL에 관리자 승인이 필요할 땐 앱에서 모드를 바꿉니다.
+#### Game 모드 단축키
+
+**Settings → Preferences → Background helper**에서 **Physical Ctrl + Option + G shortcut**을 켜고 **Save**를 누릅니다. 실제로 누를 키는 현재 배치에 따라 달라집니다. 아래 조합은 키보드에 적힌 이름 기준입니다.
+
+| 키보드 | 초기 Preset-GL을 쓸 때 | Game에서 기본 키 배치로 돌아왔을 때 |
+| --- | --- | --- |
+| Mac 키보드 | **Ctrl + Option + G** | **Ctrl + Option + G** |
+| Ctrl · Win · Alt로 설정한 PC 키보드 | **Ctrl + Win + G** | **Ctrl + Alt + G** |
+
+여섯 카드에서 직접 배치를 골랐다면 Mac 키보드에서는 **Ctrl + Option + G**, PC 키보드에서는 **Ctrl + Alt + G**를 누릅니다. 앱은 이 키들이 macOS에 보내는 조합을 단축키로 등록합니다. 연결된 키보드마다 등록할 조합이 다르면 앱에서 모드를 바꿉니다. 단축키 상태는 **Settings → Details**에서 확인할 수 있습니다.
+
+**Disable AWDL**을 쓰는 경우에는 앱에서 모드를 바꿔 관리자 승인을 진행합니다.
 
 ## 로그인 시 자동 적용
 
