@@ -46,27 +46,27 @@
 
 ## Game 모드는 왜 쓰나요?
 
-**Game**은 리그 오브 레전드용 LoL Mode에서 출발했습니다. 게임할 때만 쓸 설정으로 한 번에 전환하고, Wi-Fi 핑 튐과 AirPods 자동 전환에 대응하는 옵션을 제공합니다.
-
-| 게임 중 불편한 점 | Game이 바꾸는 설정 |
-| --- | --- |
-| 평소의 보조 키 재배치가 게임 조작에 영향을 줌 | 게임하는 동안 Keymap Like Windows가 적용한 키보드 변경을 되돌립니다. |
-| 마우스를 움직이는 속도에 따라 포인터 이동 거리가 달라짐 | 지원되는 마우스의 가속을 꺼 포인터 움직임을 일정하게 만듭니다. |
-| 핫 코너나 Magnet의 창 정렬 동작 때문에 플레이가 끊김 | 핫 코너를 끄고 Magnet이 실행 중이면 종료합니다. |
-
-게임이 끝나면 **A**, **B**, **Return to original** 중 하나를 누릅니다. 앱이 Game에서 바꾼 설정을 복원하고, Game을 켜기 전에 실행 중이던 Magnet을 다시 엽니다.
-
-아래 두 옵션은 기본값이 꺼짐입니다. **Settings → Preferences** 또는 **Game**이 켜진 메인 창에서 바꿀 수 있습니다.
+**Game**은 Mac에서 리그 오브 레전드를 할 때 겪은 두 문제에서 출발했습니다. Wi-Fi 핑이 주기적으로 튀었고, iPhone이나 iPad에서 영상을 틀면 AirPods가 그쪽으로 넘어가 Mac의 게임 소리가 끊기곤 했습니다.
 
 ### Wi-Fi 핑이 주기적으로 튈 때
 
-기존 LoL Mode 테스트에서는 AirDrop 수신을 꺼둔 상태에서도 Wi-Fi 핑이 주기적으로 튀었습니다. 같은 Mac과 네트워크에서 공유기까지의 왕복 지연 p95(응답의 95%가 들어오는 시간)는 AWDL을 끄자 **70.6ms에서 6.8ms**로 줄었고, 다시 켜자 **77.9ms**로 올라갔습니다.
+당시 LoL Mode 테스트에서는 AirDrop 수신을 꺼도 핑이 계속 튀었습니다. **Disable AWDL**은 AirDrop 등 주변 기기 간 Wi-Fi 통신에 쓰이는 Apple Wireless Direct Link를 잠시 끕니다. [Apple의 기기 간 Wi-Fi 지연 설명](https://developer.apple.com/forums/thread/45210)
 
-Game은 기본적으로 AirDrop 수신을 끕니다. **Disable AWDL**을 켜면 주변 기기 간 Wi-Fi 통신에 쓰이는 Apple Wireless Direct Link도 잠시 끕니다. AirDrop과 연속성 기능에 영향을 줄 수 있고, AWDL을 끄거나 복원할 때 macOS가 관리자 승인을 요청할 수 있습니다. [Apple의 기기 간 Wi-Fi 지연 설명](https://developer.apple.com/forums/thread/45210)
+> 같은 Mac과 네트워크에서 공유기까지의 왕복 지연 p95는 AWDL을 켰을 때 **70.6 ms**, 껐을 때 **6.8 ms**, 다시 켰을 때 **77.9 ms**였습니다. p95는 응답의 95%가 그 시간 안에 도착했다는 뜻입니다.
+
+AWDL을 끄면 AirDrop과 연속성 기능에 영향을 줄 수 있습니다. macOS가 AWDL을 끄거나 복원할 때 관리자 승인을 요청할 수 있습니다.
 
 ### 게임 중 AirPods가 다른 기기로 넘어갈 때
 
-기존 LoL Mode 테스트에서는 근처 iPhone이나 iPad에서 영상을 재생하면 AirPods가 그 기기로 넘어가 Mac 게임 소리가 끊기는 경우가 있었습니다. **Keep selected AirPods output active**는 Mac의 출력으로 선택된 AirPods에서 무음을 재생해 게임 소리가 계속 들리도록 돕습니다. 자동 전환은 각 기기의 설정에서도 조정할 수 있습니다. [Apple의 AirPods 전환 안내](https://support.apple.com/ko-kr/104988)
+**Keep selected AirPods output active**는 Mac의 출력으로 선택된 AirPods에 무음을 재생해 게임 소리가 계속 들리도록 돕습니다. iPhone이나 iPad의 AirPods 설정에서도 자동 전환을 조정할 수 있습니다. [Apple의 AirPods 전환 안내](https://support.apple.com/ko-kr/104988)
+
+### Game 모드 사용법
+
+게임 전에 **Game**을 누릅니다. 앱이 적용한 키 재배치를 잠시 되돌리고, 지원되는 마우스의 가속과 핫 코너·AirDrop 수신을 끕니다. Magnet이 실행 중이면 종료합니다.
+
+AWDL과 AirPods 옵션은 기본값이 꺼짐입니다. **Settings → Preferences → Game options**에서 켜거나 **Game**이 켜진 메인 창에서 조정할 수 있습니다.
+
+게임이 끝나면 저장된 프리셋(**A** 또는 **B**)이나 **Return to original**을 누릅니다. Game이 바꾼 설정을 복원하고, 게임 전에 실행 중이던 Magnet을 다시 엽니다.
 
 ## 로그인 시 자동 적용
 
