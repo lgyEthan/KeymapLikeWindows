@@ -1,8 +1,8 @@
 <h1 align="center">Keymap Like Windows</h1>
 
 <p align="center">
-  <strong>Familiar keyboard layouts and Home / End shortcuts on your Mac.</strong><br>
-  Save two modifier layouts and switch to a game profile in one click.
+  <strong>Make Ctrl, Option, and Command work the way you want on your Mac.</strong><br>
+  Save two key layouts, use Home / End to navigate text, and switch to Game in one click.
 </p>
 
 <p align="center">
@@ -18,31 +18,43 @@
   <img src="docs/App-preview.png" width="480" alt="Keymap Like Windows main window showing Preset-GL in slot A, an empty slot B, Game, Test Keys, and the Home / End switch.">
 </p>
 
+<p align="center">
+  <a href="#quick-start">Install</a> · <a href="#choose-a-keyboard-layout">Key layouts</a> · <a href="#move-within-a-line-and-test-input">Home / End</a> · <a href="#why-use-game-mode">Game</a>
+</p>
+
 ## Quick start
 
 1. Download and open the DMG under **Assets**. [Latest release](https://github.com/lgyEthan/KeymapLikeWindows/releases/latest)
-2. Copy **Keymap Like Windows** to **Applications**, then eject the disk image.
-3. Open the app and click **A** to apply the default **Preset-GL** layout. You can also find the app in Spotlight or Alfred.
+2. Drag **Keymap Like Windows** to **Applications**, then eject the disk image.
+3. Open the installed app from **Applications**, Spotlight, or Alfred. Click **A** to apply **Preset-GL**. **Modifier keys verified** confirms the connected keyboards match the selected layout.
 
 ## Choose a keyboard layout
 
-Save a Control, Option, and Command layout to **A** or **B**, then click that slot to switch to it. **B** starts empty.
+**A** starts with **Preset-GL**. **B** starts empty. Save a Control, Option, and Command layout in either slot, then click the slot to switch to it.
 
 1. Click **+** on an empty slot or the **pencil** on a configured slot.
-2. Choose one of the six cards. The top row shows the physical keys. The bottom row shows what macOS receives. Use **PC / Mac** to switch the labels and positions in the preview.
+2. Choose one of the six layouts. The top row shows the physical keys and the bottom row shows what macOS receives. **PC / Mac** changes the keycaps shown in the preview.
 3. Click **Use in A** or **Use in B** to save and apply the layout immediately.
 
 <p align="center">
   <img src="docs/Layout-picker.png" width="480" alt="Six layout cards compare physical keycaps with macOS output. The Preset-GL card is highlighted in blue.">
 </p>
 
-If your keyboards have different layouts, set model-specific assignments for Control, Option, Command, Home, and End under **Settings → Preferences → Keyboard-specific overrides**.
+### Use more than one keyboard
+
+For the default **Preset-GL**, match your external keyboard’s keycaps under **Settings → Preferences → Preset-GL external keys**. Choose **Ctrl · Win · Alt** or **Ctrl · Option · Cmd**.
+
+To customize a specific model, connect it and open **Settings → Preferences → Keyboard-specific overrides**. Choose the slot and keyboard model, then set its Control, Option, Command, Home, and End assignments. The keys you change take precedence over the slot’s base layout for that model.
+
+After changing either setting, click **Save**, then select the slot to apply it.
 
 ## Move within a line and test input
 
-- Turn on **Home / End to line edges** to jump to the start or end of the current line. Hold **Shift** to extend the selection.
-- If you see **Allow Accessibility…**, grant the app access in macOS **Accessibility** settings. Live Home/End works in text fields such as Finder’s rename field, the Slack message composer, and Notion’s editor.
-- Open **Test Keys…** to see the key combination macOS received, the caret position, and the effective mappings for connected keyboards.
+1. With **A** or **B** active, turn on **Home / End to line edges**. **Home** and **End** move to the start or end of the current line. Hold **Shift** to select to that edge.
+2. For Finder rename fields, Slack, and Notion, use **Live Home / End**. Click **Enable Live…** if it appears. If asked, allow Keymap Like Windows in macOS **Accessibility** or **Input Monitoring** settings. **Live Home / End active** means line movement is ready in open editors.
+3. Open **Test Keys…** and press keys in the sample. You can see the actual key combination macOS received, where Home and End move the cursor, and the effective assignments for each connected keyboard.
+
+Check **Settings → Details** for the current layout verification and keyboard helper status.
 
 ## Why use Game mode?
 
@@ -64,19 +76,23 @@ Pausing AWDL can affect AirDrop and Continuity. macOS may ask for administrator 
 
 Click **Game** before a match. It temporarily reverts the app’s key remaps, turns off mouse acceleration on supported mice, disables Hot Corners and AirDrop receiving, and quits Magnet if it’s running.
 
-Both Wi-Fi and AirPods options are off by default. Enable them under **Settings → Preferences → Game options**, or adjust them in the main window while **Game** is active.
+Both Wi-Fi and AirPods options are off by default. Enable them under **Settings → Preferences → Game options** and click **Save**, or adjust them in the main window while **Game** is active.
 
 After the match, choose a saved preset (**A** or **B**) or click **Return to original**. The app restores the settings changed by Game and reopens Magnet if it was running before the match.
 
+To switch into and out of Game with a shortcut, turn on **Physical Ctrl + Option + G shortcut** under **Settings → Preferences → Background helper** and click **Save**. Use the **Game** button for AWDL changes that need administrator approval.
+
 ## Reapply at login
 
-Enable **Settings → Preferences → Reapply at login and keyboard reconnect** to restore the selected layout when you log in or reconnect a keyboard. Allow the login item if macOS asks.
+You can close the main window after applying a layout. Live Home / End runs through a keyboard helper.
+
+To reapply the selected layout at login or when a keyboard reconnects, turn on **Reapply at login and keyboard reconnect** under **Settings → Preferences → Background helper** and click **Save**. Allow the login item if macOS asks.
 
 ## Restore or uninstall
 
-- **Return to original** restores the settings in place before the app applied its profile.
-- **Settings → Mac Defaults** lets you review and reset Mac keyboard customizations. The app backs up the current values before resetting them.
-- To uninstall, run **Settings → Preferences → Restore & Prepare to Remove…**, then move the app to the Trash.
+- **Return to original** restores the settings in place before the app applied a preset or Game.
+- To clear existing macOS keyboard customizations, open **Settings → Mac Defaults**. Use **Scan Keyboard Settings** or **Restore Original & Scan** to review active mappings, saved modifier settings, and custom key bindings. **Reset Keyboard Defaults…** clears the reviewed settings after saving a backup for manual restoration.
+- To uninstall, choose **Settings → Preferences → Restore & Prepare to Remove…** and complete the restore. Then move the app to the Trash.
 
 ## Contributors
 
