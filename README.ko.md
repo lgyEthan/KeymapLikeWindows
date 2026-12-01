@@ -64,7 +64,7 @@
 
 당시 LoL Mode 테스트에서는 AirDrop 수신을 꺼도 핑이 계속 튀었습니다. **Disable AWDL**은 AirDrop 등 주변 기기 간 Wi-Fi 통신에 쓰이는 Apple Wireless Direct Link를 잠시 끕니다. [Apple의 기기 간 Wi-Fi 지연 설명](https://developer.apple.com/forums/thread/45210)
 
-> AWDL을 끄니 공유기 핑이 **70.6 ms에서 6.8 ms**로 줄었습니다. 다시 켜자 **77.9 ms**로 뛰었습니다. *(응답 시간의 95번째 백분위수)*
+> AWDL을 끄니 공유기 핑이 **70.6 ms에서 6.8 ms**로 줄었습니다. 다시 켜자 **77.9 ms**로 뛰었습니다. *(응답 시간의 95th percentile)*
 
 AWDL을 끄면 AirDrop과 연속성 기능에 영향을 줄 수 있습니다. macOS가 AWDL을 끄거나 복원할 때 관리자 승인을 요청할 수 있습니다.
 
