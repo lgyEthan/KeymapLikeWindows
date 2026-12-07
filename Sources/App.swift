@@ -6,6 +6,7 @@ import Darwin
 
 private let testKeysBundle = "KeymapInputTest.app"
 private let testKeysBundleIdentifier = "com.giyeoklee.keymaplikewindows.test-keys"
+private let loginAgentBuildKey = "RegisteredKeyboardLoginAgentBuild"
 
 struct AppNotice {
     enum Kind { case information, warning, success }
@@ -26,6 +27,8 @@ struct AppNotice {
     @Published var keyboardResetReview: KeyboardResetReview?
     @Published var keyboardResetNotice: AppNotice?
     @Published var keyboardResetBackup: URL?
+    @Published private(set) var terminalHomeEndStatus: TerminalHomeEnd.Status?
+    @Published private(set) var terminalHomeEndNotice: AppNotice?
     let paths = Paths.user()
     private let queue = DispatchQueue(label: "keymaplikewindows.ui.worker", qos: .userInitiated)
     private lazy var controller = Controller(paths: paths, backend: SystemBackend(paths: paths))
@@ -36,6 +39,8 @@ struct AppNotice {
     private var refreshPending = false
     private var sessionAgent: Process?
     private var retiringLoginAgent: DispatchSourceProcess?
+    private var repairingLoginAgent = false
+    private var attemptedLoginAgentUpgrade = false
     private var attemptedSessionAgent = false
     private var keyTester: NSRunningApplication?
     @Published private(set) var openingKeyTester = false
@@ -203,40 +208,71 @@ struct AppNotice {
     }
 
     func repairLoginStartup() {
-        guard snapshot?.journal.options.automatic == true else { return }
-        do {
-            try manageAgent(false)
-            try manageAgent(true)
-        } catch {
-            notice = AppNotice(kind: .warning, text: "Could not register the keyboard helper. \(error.localizedDescription)")
+        guard snapshot?.journal.options.automatic == true, !repairingLoginAgent else { return }
+        let service = SMAppService.agent(plistName: agentPlistName)
+        guard service.status != .requiresApproval else { return }
+        attemptedLoginAgentUpgrade = true
+        repairingLoginAgent = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.repairingLoginAgent = false
+                self.refreshAgent()
+            }
+            do {
+                if service.status == .enabled {
+                    self.watchRetiringLoginAgent()
+                    try await service.unregister()
+                }
+                // The user may have turned off login startup while macOS
+                // was unregistering the old executable.
+                guard self.snapshot?.journal.options.automatic == true else {
+                    UserDefaults.standard.removeObject(forKey: loginAgentBuildKey)
+                    return
+                }
+                try self.registerLoginAgent(service)
+            } catch {
+                self.notice = AppNotice(kind: .warning, text: "Could not register the keyboard helper. \(error.localizedDescription)")
+            }
         }
-        refreshAgent()
+    }
+
+    private func registerLoginAgent(_ service: SMAppService) throws {
+        try service.register()
+        if let appBundleBuild { UserDefaults.standard.set(appBundleBuild, forKey: loginAgentBuildKey) }
+    }
+
+    private func watchRetiringLoginAgent() {
+        guard snapshot?.journal.needsKeyboardAgent == true, let worker = AgentReport.running(in: paths),
+              worker.startedAtLogin else { return }
+        retiringLoginAgent?.cancel()
+        let pid = worker.pid
+        let exit = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        exit.setEventHandler { [weak self] in
+            Task { @MainActor in
+                guard let self, self.retiringLoginAgent?.handle == UInt(pid) else { return }
+                self.retiringLoginAgent?.cancel()
+                self.retiringLoginAgent = nil
+                self.attemptedSessionAgent = false
+                self.refreshAgent()
+            }
+        }
+        retiringLoginAgent = exit
+        exit.resume()
     }
 
     private func manageAgent(_ enabled: Bool) throws {
+        // The in-flight repair reads the latest saved option before registering.
+        guard !repairingLoginAgent else { return }
         let service = SMAppService.agent(plistName: agentPlistName)
         if enabled {
-            if service.status == .notRegistered || service.status == .notFound { try service.register() }
-        } else if service.status == .enabled || service.status == .requiresApproval {
-            if snapshot?.journal.needsKeyboardAgent == true, let worker = AgentReport.running(in: paths), worker.startedAtLogin {
-                // launchd may finish stopping this worker after unregister returns.
-                // Once its lock is released, continue serving the current preset.
-                retiringLoginAgent?.cancel()
-                let pid = worker.pid
-                let exit = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
-                exit.setEventHandler { [weak self] in
-                    Task { @MainActor in
-                        guard let self, self.retiringLoginAgent?.handle == UInt(pid) else { return }
-                        self.retiringLoginAgent?.cancel()
-                        self.retiringLoginAgent = nil
-                        self.attemptedSessionAgent = false
-                        self.refreshAgent()
-                    }
-                }
-                retiringLoginAgent = exit
-                exit.resume()
+            if service.status == .notRegistered || service.status == .notFound { try registerLoginAgent(service) }
+        } else {
+            if service.status == .enabled || service.status == .requiresApproval {
+                watchRetiringLoginAgent()
+                try service.unregister()
             }
-            try service.unregister()
+            UserDefaults.standard.removeObject(forKey: loginAgentBuildKey)
         }
     }
 
@@ -282,7 +318,12 @@ struct AppNotice {
 
     func refreshAgent() {
         let service = SMAppService.agent(plistName: agentPlistName)
-        approvalNeeded = snapshot?.journal.options.automatic == true && service.status == .requiresApproval
+        let loginEnabled = snapshot?.journal.options.automatic == true
+        approvalNeeded = loginEnabled && service.status == .requiresApproval
+        if loginEnabled, !approvalNeeded, !attemptedLoginAgentUpgrade, let appBundleBuild,
+           UserDefaults.standard.integer(forKey: loginAgentBuildKey) != appBundleBuild {
+            repairLoginStartup()
+        }
         agentNeedsAttention = false
         slackHomeEndStatus = nil
 
@@ -339,7 +380,11 @@ struct AppNotice {
 
     func prepareRemoval() {
         let previouslyActive = windowsHomeEndActive
-        execute({ _ = try $0.restoreForRemoval() }) { [weak self] result in
+        let terminal = TerminalHomeEnd(paths: paths)
+        execute({ controller in
+            _ = try terminal.setInstalled(false)
+            _ = try controller.restoreForRemoval()
+        }) { [weak self] result in
             guard let self, case .success = result else { return }
             do {
                 try self.manageAgent(false)
@@ -348,7 +393,62 @@ struct AppNotice {
             } catch {
                 self.notice = AppNotice(kind: .warning, text: "Settings restored. Disable the login helper in System Settings before removing the app. \(error.localizedDescription)")
             }
+            self.refreshTerminalHomeEnd()
             self.refreshAgent()
+        }
+    }
+
+    func refreshTerminalHomeEnd() {
+        let terminal = TerminalHomeEnd(paths: paths)
+        queue.async { [weak self] in
+            let outcome = Result { try terminal.status() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch outcome {
+                case .success(let status): self.terminalHomeEndStatus = status
+                case .failure(let error):
+                    self.terminalHomeEndStatus = nil
+                    self.terminalHomeEndNotice = AppNotice(kind: .warning, text: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func setTerminalHomeEnd(_ installed: Bool) {
+        let terminal = TerminalHomeEnd(paths: paths)
+        terminalHomeEndNotice = nil
+        execute({ _ in try terminal.setInstalled(installed) }) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let status):
+                self.terminalHomeEndStatus = status
+                self.terminalHomeEndNotice = AppNotice(kind: .success, text: installed
+                    ? "Open a new terminal tab to load Home / End for zsh."
+                    : "zsh Home / End removed. Open a new terminal tab to use its original bindings.")
+            case .failure(let error):
+                self.terminalHomeEndNotice = AppNotice(kind: .warning, text: error.localizedDescription)
+            }
+        }
+    }
+
+    func openAppleTerminalProfile() {
+        guard let bundle = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+            terminalHomeEndNotice = AppNotice(kind: .warning, text: "Could not find macOS Terminal.")
+            return
+        }
+        let paths = paths
+        execute({ _ in try AppleTerminalProfile.write(in: paths, terminalBundle: bundle) }) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let profile):
+                if NSWorkspace.shared.open(profile) {
+                    self.terminalHomeEndNotice = AppNotice(kind: .information, text: "For future Terminal windows, set Keymap Like Windows Home End as the default in Terminal → Settings → Profiles.")
+                } else {
+                    self.terminalHomeEndNotice = AppNotice(kind: .warning, text: "Could not open the generated Terminal profile.")
+                }
+            case .failure(let error):
+                self.terminalHomeEndNotice = AppNotice(kind: .warning, text: error.localizedDescription)
+            }
         }
     }
 
@@ -426,7 +526,7 @@ private struct LiveHomeEndControls: View {
         switch model.slackHomeEndStatus {
         case .accessibility:
             Button("Allow Accessibility…") { model.requestSlackPermission(.accessibility, openSettings: true) }
-                .help("If permission was already enabled before an update, turn it off and on for the installed app.")
+                .help("If the switch is already on and Live Home / End is still unavailable, remove and re-add the installed app in Accessibility settings.")
         case .inputMonitoring:
             Button("Allow Input Monitoring…") { model.requestSlackPermission(.inputMonitoring, openSettings: true) }
         case .unavailable:
@@ -741,6 +841,25 @@ struct SettingsView: View {
                     }
                 }
             }
+            Section("Terminal Home / End") {
+                Text("Use Fn+← and Fn+→ to move within a zsh command line. Key bindings belong to the shell prompt.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let status = model.terminalHomeEndStatus {
+                    switch status {
+                    case .missing:
+                        Button("Install zsh Home / End") { model.setTerminalHomeEnd(true) }
+                    case .installed:
+                        Button("Remove zsh Home / End") { model.setTerminalHomeEnd(false) }
+                    case .updateAvailable:
+                        Button("Update zsh Home / End") { model.setTerminalHomeEnd(true) }
+                    }
+                    if status == .installed {
+                        Button("Open macOS Terminal Profile…") { model.openAppleTerminalProfile() }
+                    }
+                }
+                if let notice = model.terminalHomeEndNotice { NoticeBanner(notice: notice) }
+            }
+            .onAppear { model.refreshTerminalHomeEnd() }
             Section("Background helper") {
                 Toggle("Reapply at login", isOn: $draft.automatic)
                 Toggle("Physical Ctrl + Option + G shortcut", isOn: $draft.shortcut)

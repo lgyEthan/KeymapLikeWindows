@@ -610,6 +610,68 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         SlackHomeEndKey.replacement(for: CGKeyCode(kVK_Home), flags: [])?.apply(to: event)
         try expect(event.getIntegerValueField(.keyboardEventKeycode) == kVK_LeftArrow && event.flags.contains(.maskCommand), "forward the native Command+Left event")
     }),
+    ("Live Home/End excludes terminal apps and secure text fields", { _ in
+        for application in ["com.googlecode.iterm2", "com.apple.Terminal", "com.mitchellh.ghostty",
+                            "dev.unknown.terminal", "com.microsoft.VSCode", nil] as [String?] {
+            try expect(!LiveHomeEndScope.supportsApplication(application), "no input tap on an unsupported app")
+        }
+        try expect(LiveHomeEndScope.supportsApplication("com.apple.finder"), "Finder rename is supported")
+        try expect(LiveHomeEndScope.supportsApplication("com.tinyspeck.slackmacgap"), "Slack composition is supported")
+        try expect(LiveHomeEndScope.supportsApplication("notion.id"), "Notion composition is supported")
+        try expect(!LiveHomeEndScope.supportsFocus(role: "AXTextField", subrole: "AXSecureTextField") { true },
+                   "secure field remains untouched even in a supported app")
+        try expect(!LiveHomeEndScope.supportsFocus(role: "AXSecureTextField", subrole: nil) { true },
+                   "a secure role remains untouched")
+        try expect(LiveHomeEndScope.supportsFocus(role: "AXTextArea", subrole: nil) { false }, "ordinary editor is supported")
+        try expect(!LiveHomeEndScope.supportsFocus(role: "AXWebArea", subrole: nil) { false }, "read-only web area is skipped")
+        for arrow in [kVK_LeftArrow, kVK_RightArrow] {
+            let flagsToTest: [CGEventFlags] = [[], .maskSecondaryFn, [.maskSecondaryFn, .maskNumericPad]]
+            for flags in flagsToTest {
+                try expect(SlackHomeEndKey.replacement(for: CGKeyCode(arrow), flags: flags) == nil,
+                           "arrow keycodes stay untouched even when macOS supplies function flags")
+            }
+        }
+    }),
+    ("installing and removing zsh Home and End preserves user startup content and metadata", { f in
+        let terminal = TerminalHomeEnd(paths: f.paths, home: f.temp)
+        let initial = Data("export SAMPLE=yes".utf8)
+        try Disk.atomic(initial, to: terminal.startupFile, mode: 0o640)
+        let attribute = "com.giyeoklee.keymaplikewindows.test"
+        var value: UInt8 = 42
+        try expect(setxattr(terminal.startupFile.path, attribute, &value, 1, 0, 0) == 0, "set fixture metadata")
+        try expect(terminal.status() == .missing, "starts uninstalled")
+        try expect(terminal.setInstalled(true) == .installed, "install managed section")
+        try expect(terminal.setInstalled(true) == .installed, "repeated installation is idempotent")
+        guard let installed = try Disk.read(terminal.startupFile) else { throw KLFailure("Missing zshrc") }
+        try expect(installed.0 == initial + Data([10]) + TerminalHomeEnd.block, "contains exactly one section")
+        try expect(installed.1 == 0o640, "mode preserved")
+        var actual: UInt8 = 0
+        try expect(getxattr(terminal.startupFile.path, attribute, &actual, 1, 0, 0) == 1 && actual == value,
+                   "extended metadata preserved")
+        try expect(terminal.setInstalled(false) == .missing, "remove managed section")
+        try expect(Disk.read(terminal.startupFile)?.0 == initial, "restores exact initial bytes without a final newline")
+    }),
+    ("zsh Home and End respects dotfile symlinks and changed managed blocks", { f in
+        let terminal = TerminalHomeEnd(paths: f.paths, home: f.temp)
+        let target = f.temp.appendingPathComponent("dotfiles/zshrc")
+        let initial = Data("# user text\n".utf8)
+        try Disk.atomic(initial, to: target)
+        try FileManager.default.createSymbolicLink(at: terminal.startupFile, withDestinationURL: target)
+        _ = try terminal.setInstalled(true)
+        try expect(FileManager.default.destinationOfSymbolicLink(atPath: terminal.startupFile.path) == target.path, "link retained")
+        let foreign = Data("# BEGIN Keymap Like Windows zsh Home/End\n# user changed the block\n# END Keymap Like Windows zsh Home/End\n".utf8)
+        try Disk.atomic(foreign, to: target)
+        do { _ = try terminal.setInstalled(false); throw KLFailure("Expected changed block to be rejected") }
+        catch let error as KLFailure { try expect(error.message.contains("changed or duplicate"), "specific collision diagnosis") }
+        try expect(Disk.read(target)?.0 == foreign, "changed lines kept byte for byte")
+    }),
+    ("macOS Terminal profile forwards real Home and End while preserving other key definitions", { _ in
+        let raw = try AppleTerminalProfile.data(basicSettings: ["FontAntialias": true], keys: ["F704": "\u{1B}OP"])
+        let profile = try PropertyListSerialization.propertyList(from: raw, format: nil) as? [String: Any]
+        let keys = profile?["keyMapBoundKeys"] as? [String: String]
+        try expect(profile?["FontAntialias"] as? Bool == true && profile?["type"] as? String == "Window Settings", "native profile data retained")
+        try expect(keys == ["F704": "\u{1B}OP", "F729": "\u{1B}OH", "F72B": "\u{1B}OF"], "only true Home and End mappings added")
+    }),
     ("first open is read-only for system settings", { f in
         let snap = try f.controller.inspect(); try expect(snap.journal.mode == .off, "initial Off")
         try expect(snap.journal.options.homeEnd && !snap.journal.activeOptions.homeEnd, "Home/End enabled by default, not applied in Original")
@@ -1047,6 +1109,16 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         try Disk.atomic(Data(), to: f.paths.agentLock)
         try Disk.atomic(Store.canonical(report), to: f.paths.agentStatus)
         try expect(AgentReport.current(in: f.paths) == nil, "a live unrelated process cannot be the keyboard helper")
+    }),
+    ("updates replace older keyboard workers even with the same protocol", { _ in
+        var report = AgentReport()
+        report.bundleBuild = 111
+        try expect(report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 112), "older build")
+        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 111), "same build")
+        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 110), "newer worker survives")
+        report.bundleBuild = nil
+        let decoded = try JSONDecoder().decode(AgentReport.self, from: JSONEncoder().encode(report))
+        try expect(decoded.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 112), "previous reports still decode")
     }),
     ("an active preset can wait for the first keyboard and catch up after fast user switching", { f in
         f.backend.devices = [:]

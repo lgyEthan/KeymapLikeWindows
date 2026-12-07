@@ -2,6 +2,24 @@ import AppKit
 import ApplicationServices
 import Carbon
 
+enum LiveHomeEndScope {
+    static func supportsApplication(_ bundleIdentifier: String?) -> Bool {
+        // Terminal views can advertise AXTextArea even while a child process
+        // reads raw input or a password. Only attach to supported GUI editors.
+        switch bundleIdentifier {
+        case "com.apple.finder", "com.apple.TextEdit", "com.tinyspeck.slackmacgap", "notion.id",
+             "com.giyeoklee.keymaplikewindows.test-keys": return true
+        default: return false
+        }
+    }
+
+    static func supportsFocus(role: String, subrole: String?, selectionIsSettable: () -> Bool) -> Bool {
+        guard role != kAXSecureTextFieldSubrole, subrole != kAXSecureTextFieldSubrole else { return false }
+        if role == kAXTextAreaRole || role == kAXTextFieldRole { return true }
+        return (role == kAXGroupRole || role == "AXWebArea") && selectionIsSettable()
+    }
+}
+
 struct SlackHomeEndKey: Equatable {
     let code: CGKeyCode
     let flags: CGEventFlags
@@ -70,7 +88,8 @@ final class SlackHomeEnd {
     private func refresh() {
         guard enabled else { detach(); report(.off); return }
         guard AXIsProcessTrusted() else { detach(); report(.accessibility); return }
-        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid(),
+              LiveHomeEndScope.supportsApplication(app.bundleIdentifier) else {
             detach(); report(.ready); return
         }
         let pid = app.processIdentifier
@@ -107,6 +126,7 @@ final class SlackHomeEnd {
             held.removeAll()
             if let tap, AXIsProcessTrusted() { CGEvent.tapEnable(tap: tap, enable: true) }
         case .keyDown, .keyUp:
+            guard !IsSecureEventInputEnabled() else { held.removeAll(); return }
             let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
             if type == .keyUp {
                 held.removeValue(forKey: code)?.apply(to: event)
@@ -130,12 +150,16 @@ final class SlackHomeEnd {
         var role: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
               let role = role as? String else { return false }
-        if role == kAXTextAreaRole || role == kAXTextFieldRole { return true }
-        // Rich Chromium editors can expose an editable group with a settable
-        // selection instead of a conventional text-field role.
-        guard role == kAXGroupRole || role == "AXWebArea" else { return false }
-        var settable = DarwinBoolean(false)
-        return AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &settable) == .success
-            && settable.boolValue
+        var value: CFTypeRef?
+        let subroleResult = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &value)
+        guard subroleResult == .success || subroleResult == .attributeUnsupported || subroleResult == .noValue else { return false }
+        let subrole = value as? String
+        if subroleResult == .success && subrole == nil { return false }
+        return LiveHomeEndScope.supportsFocus(role: role, subrole: subrole) {
+            // Rich Chromium editors can use an editable group with a settable selection.
+            var settable = DarwinBoolean(false)
+            return AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &settable) == .success
+                && settable.boolValue
+        }
     }
 }

@@ -806,7 +806,7 @@ final class Controller: @unchecked Sendable {
                 if live.isEmpty { alerts.append("No keyboard service was visible for physical verification.") }
             } catch { feature("Modifier keys", "Readback unavailable", .attention) }
             if s.mode.isPreset && preset.homeEnd && s.options.slackHomeEnd == true {
-                feature("Home / End", "Live in editable text with keyboard helper", .inactive)
+                feature("Home / End", "Live mode selected", .inactive)
             } else if s.mode.isPreset && preset.homeEnd {
                 let matched = (try? binding.matches()) == true
                 feature("Home / End", matched ? "AppKit bindings saved" : "AppKit bindings changed or unreadable", matched ? .inactive : .attention)

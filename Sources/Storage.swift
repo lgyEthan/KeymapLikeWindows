@@ -61,7 +61,8 @@ enum Disk {
         }
         return (data, UInt16(s.st_mode & 0o777))
     }
-    static func atomic(_ data: Data, to url: URL, mode: UInt16 = 0o600) throws {
+    static func atomic(_ data: Data, to url: URL, mode: UInt16 = 0o600,
+                       preserveMetadata: Bool = false, beforeCommit: () throws -> Void = {}) throws {
         let parent = url.deletingLastPathComponent()
         try directory(parent, create: true)
         if let s = try info(url) {
@@ -72,6 +73,17 @@ enum Disk {
         guard fd >= 0 else { throw KLFailure("Cannot create an atomic recovery file.") }
         let temporary = String(cString: template)
         defer { close(fd); unlink(temporary) }
+        if preserveMetadata, try info(url) != nil {
+            let original = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+            guard original >= 0 else { throw KLFailure("Cannot read file metadata: \(url.lastPathComponent).") }
+            defer { close(original) }
+            var metadata = stat()
+            guard fstat(original, &metadata) == 0, (metadata.st_mode & S_IFMT) == S_IFREG,
+                  metadata.st_uid == getuid(), metadata.st_nlink == 1,
+                  fcopyfile(original, fd, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 else {
+                throw KLFailure("Cannot preserve file metadata: \(url.lastPathComponent).")
+            }
+        }
         guard fchmod(fd, mode_t(mode & 0o777)) == 0 else { throw KLFailure("Cannot protect recovery file permissions.") }
         try data.withUnsafeBytes { bytes in
             var offset = 0
@@ -82,6 +94,7 @@ enum Disk {
                 offset += n
             }
         }
+        try beforeCommit()
         guard fsync(fd) == 0, rename(temporary, url.path) == 0 else { throw KLFailure("Recovery file commit failed: \(url.lastPathComponent).") }
         let dirFD = open(parent.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         if dirFD >= 0 { defer { close(dirFD) }; _ = fsync(dirFD) }

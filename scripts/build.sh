@@ -14,7 +14,7 @@ APP="$STAGE/KeymapLikeWindows.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources" "$APP/Contents/Library/LaunchAgents"
 /usr/bin/xcrun swiftc -O -sdk "$SDK" -module-cache-path "$STAGE/icon-cache" "$ROOT/Resources/MakeIcon.swift" -o "$STAGE/make-icon"
 "$STAGE/make-icon" "$ROOT/Resources/AppIcon.png" "$APP/Contents/Resources/AppIcon.icns"
-SOURCES=("$ROOT/Sources/Models.swift" "$ROOT/Sources/Storage.swift" "$ROOT/Sources/Backend.swift" "$ROOT/Sources/Controller.swift")
+SOURCES=("$ROOT/Sources/Models.swift" "$ROOT/Sources/Storage.swift" "$ROOT/Sources/Backend.swift" "$ROOT/Sources/Controller.swift" "$ROOT/Sources/TerminalHomeEnd.swift")
 FRAMEWORKS=(-framework AppKit -framework Foundation -framework CoreGraphics -framework IOKit -framework SystemConfiguration -framework Carbon -framework ServiceManagement)
 for arch in arm64 x86_64; do
     target="$arch-apple-macos$VERSION_MIN"

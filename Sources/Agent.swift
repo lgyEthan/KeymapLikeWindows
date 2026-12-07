@@ -257,6 +257,7 @@ final class AgentShortcut {
 
 enum AgentMain {
     static func run(startedAtLogin: Bool) {
+        let currentBuild = appBundleBuild
         let paths = Paths.user()
         guard (try? Disk.directory(paths.root, create: false)) != nil else { return }
         let fd = open(paths.agentLock.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
@@ -266,11 +267,12 @@ enum AgentMain {
         guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
               info.st_uid == getuid(), info.st_nlink == 1 else { return }
         if flock(fd, LOCK_EX | LOCK_NB) != 0 {
-            // A worker with an older journal decoder must release the lock
-            // before it can reload and rewrite records from this version.
+            // Replace a worker left running across an app update, even when
+            // the new executable still uses the same journal protocol.
             let stopped = try? Store(paths).withLock {
                 guard let previous = AgentReport.running(in: paths),
-                      previous.protocolVersion < agentProtocolVersion else { return false }
+                      previous.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: currentBuild)
+                else { return false }
                 return kill(previous.pid, SIGTERM) == 0
             }
             guard stopped == true else { return }

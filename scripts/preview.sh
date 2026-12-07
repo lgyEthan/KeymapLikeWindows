@@ -8,7 +8,7 @@ trap 'if [[ -d "$STAGE" && "${STAGE##*/}" == klw-preview.* ]]; then /bin/rm -rf 
 /usr/bin/xcrun clang -O2 -fobjc-arc -target "$ARCH-apple-macos13.0" -isysroot "$SDK" -c "$ROOT/Sources/Native.m" -o "$STAGE/Native.o"
 /usr/bin/xcrun swiftc -O -whole-module-optimization -swift-version 5 -target "$ARCH-apple-macos13.0" -sdk "$SDK" -D PREVIEW_RENDER \
     -module-cache-path "$STAGE/module-cache" -Xcc "-fmodules-cache-path=$STAGE/module-cache" -import-objc-header "$ROOT/Sources/Native.h" \
-    "$ROOT/Sources/Models.swift" "$ROOT/Sources/Storage.swift" "$ROOT/Sources/Backend.swift" "$ROOT/Sources/Controller.swift" "$ROOT/Sources/App.swift" "$ROOT/Sources/ModifierLayoutPicker.swift" "$ROOT/Sources/KeyTest.swift" "$ROOT/Tests/Preview.swift" "$STAGE/Native.o" \
+    "$ROOT/Sources/Models.swift" "$ROOT/Sources/Storage.swift" "$ROOT/Sources/Backend.swift" "$ROOT/Sources/Controller.swift" "$ROOT/Sources/TerminalHomeEnd.swift" "$ROOT/Sources/App.swift" "$ROOT/Sources/ModifierLayoutPicker.swift" "$ROOT/Sources/KeyTest.swift" "$ROOT/Tests/Preview.swift" "$STAGE/Native.o" \
     -framework Foundation -framework AppKit -framework CoreGraphics -framework IOKit -framework SystemConfiguration -framework Carbon -framework ServiceManagement -framework SwiftUI -o "$STAGE/render"
 "$STAGE/render" "$ROOT/Resources/AppIcon.png" "$ROOT/docs/App-preview.png"
 "$STAGE/render" "$ROOT/Resources/AppIcon.png" "$ROOT/docs/Layout-picker.png" layout-a-dark

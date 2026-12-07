@@ -60,7 +60,17 @@ PC 키보드와 Mac 배열 외장 키보드를 함께 쓴다면 같은 화면의
 2. Finder에서 파일 이름을 바꾸거나 Slack, Notion에서 쓸 때 **Enable Live…**가 보이면 누릅니다. macOS가 요청하면 **손쉬운 사용(Accessibility)** 또는 **입력 모니터링(Input Monitoring)**에서 Keymap Like Windows를 허용합니다. **Live Home / End active**가 뜨면 이미 열린 편집창에서 바로 써 보세요.
 3. **Test Keys…**를 열고 예제 입력창에서 키를 눌러 봅니다. Mac이 받은 키 조합과 커서 위치, 키보드별 보조 키와 Home / End 배치를 볼 수 있습니다.
 
+**Live Home / End**는 Finder, TextEdit, Slack, Notion의 텍스트 편집 영역에서 동작합니다. 터미널에는 macOS의 Home과 End 입력이 그대로 전달되며, 셸과 콘솔 편집기가 자체 키 설정으로 처리합니다.
+
 키가 예상과 다르게 동작하면 **Settings → Details**에서 배치 적용 여부와 도우미 상태를 확인합니다.
+
+### zsh 명령줄에서 Fn+왼쪽·오른쪽 쓰기
+
+1. 앱의 **Settings → Preferences → Terminal Home / End**에서 **Install zsh Home / End**를 누릅니다. 이전 iTerm 전용 설정을 쓰고 있다면 **Update zsh Home / End**를 누릅니다. 앱이 `~/.zshrc`를 백업하고 추가한 부분을 관리합니다.
+2. iTerm2에서는 새 zsh 탭을 엽니다. macOS 기본 Terminal을 쓴다면 앱에서 **Open macOS Terminal Profile…**을 눌러 Home과 End를 키 입력으로 보내는 프로필을 엽니다. 이후에도 쓰려면 **Terminal → Settings → Profiles**에서 **Keymap Like Windows Home End**를 기본값으로 지정합니다.
+3. 명령줄에 글자를 입력한 뒤 **Fn+←**, **Fn+→**를 누르면 처음과 끝으로 이동합니다. 표준 Home·End 신호를 보내는 다른 터미널도 같은 zsh 설정을 사용할 수 있습니다. Vim과 비밀번호 프롬프트는 자체 방식으로 키를 처리합니다.
+
+**Remove zsh Home / End**를 누르면 앱이 추가한 설정이 `~/.zshrc`에서 제거됩니다. 새 셸을 열면 제거가 반영됩니다.
 
 ## Game 모드는 왜 쓰나요?
 

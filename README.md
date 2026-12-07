@@ -60,7 +60,17 @@ Clearing the last assignment or Home / End setting in active slot B restores Ori
 2. For Finder’s rename field, Slack, or Notion, click **Enable Live…** if you see it. If macOS asks, allow Keymap Like Windows in **Accessibility** or **Input Monitoring**. Once you see **Live Home / End active**, try it in your open editor.
 3. Open **Test Keys…** and press a few keys in the sample. It shows what macOS received, where the cursor moved, and the modifier and Home / End mappings for each connected keyboard.
 
+Live Home / End handles editable text in Finder, TextEdit, Slack, and Notion. Terminal apps receive native Home and End input. Shells and console editors handle those keys through their own key bindings.
+
 If a key behaves differently than expected, check the layout and helper status under **Settings → Details**.
+
+### Fn+Left and Fn+Right in a zsh terminal
+
+1. In Keymap Like Windows, go to **Settings → Preferences → Terminal Home / End** and click **Install zsh Home / End**. If you used the earlier iTerm-only setup, click **Update zsh Home / End**. The app backs up `~/.zshrc` and manages its own section in that file.
+2. In iTerm2, open a new zsh tab. For macOS Terminal, click **Open macOS Terminal Profile…** in the app to open the supplied profile, which sends Home and End as terminal keys. To use it for future windows, set **Keymap Like Windows Home End** as the default under **Terminal → Settings → Profiles**.
+3. Type some text at the prompt and press **Fn+←** and **Fn+→** to move to the beginning and end of the command line. Other terminal emulators can use the same zsh setup when they send standard Home and End sequences. Vim and password prompts keep handling their own input.
+
+**Remove zsh Home / End** removes the app’s section from `~/.zshrc`. Open a new shell to pick up the change.
 
 ## Why use Game mode?
 

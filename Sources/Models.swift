@@ -8,6 +8,7 @@ let stateChanged = Notification.Name("com.giyeoklee.keymaplikewindows.state-chan
 let sessionAgentArgument = "--session-agent"
 let loginAgentArgument = "--login-agent"
 let agentProtocolVersion = 8
+let appBundleBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap(Int.init)
 
 enum Mode: String, Codable, CaseIterable {
     // Keep the journal's existing identifiers when displaying the two slots.
@@ -240,11 +241,19 @@ struct AgentReport: Codable {
     var lastError: String?
     var slackHomeEnd: SlackHomeEndStatus = .off
     var protocolVersion = agentProtocolVersion
+    var bundleBuild = appBundleBuild
     var startedAtLogin = false
 
     static func current(in paths: Paths) -> Self? {
-        guard let report = running(in: paths), report.protocolVersion == agentProtocolVersion else { return nil }
+        guard let report = running(in: paths), report.protocolVersion == agentProtocolVersion,
+              report.bundleBuild == appBundleBuild else { return nil }
         return report
+    }
+
+    func needsReplacement(protocolVersion: Int, bundleBuild: Int?) -> Bool {
+        if self.protocolVersion != protocolVersion { return self.protocolVersion < protocolVersion }
+        guard let bundleBuild else { return false }
+        return (self.bundleBuild ?? 0) < bundleBuild
     }
 
     static func running(in paths: Paths) -> Self? {
