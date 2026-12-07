@@ -665,6 +665,42 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         catch let error as KLFailure { try expect(error.message.contains("changed or duplicate"), "specific collision diagnosis") }
         try expect(Disk.read(target)?.0 == foreign, "changed lines kept byte for byte")
     }),
+    ("terminal integrations select the shell configuration and honor custom locations", { f in
+        let dotfiles = f.temp.appendingPathComponent("dotfiles", isDirectory: true)
+        let inputrc = dotfiles.appendingPathComponent("readline.conf")
+        let env = ["ZDOTDIR": dotfiles.path, "INPUTRC": inputrc.path, "XDG_CONFIG_HOME": dotfiles.path]
+        try expect(TerminalShell.zsh.configurationFile(in: f.temp, environment: env) == dotfiles.appendingPathComponent(".zshrc"),
+                   "zsh startup directory")
+        try expect(TerminalShell.bash.configurationFile(in: f.temp, environment: env) == inputrc, "custom Readline file")
+        try expect(TerminalShell.fish.configurationFile(in: f.temp, environment: env) == dotfiles.appendingPathComponent("fish/config.fish"),
+                   "fish XDG config directory")
+        let manual = f.temp.appendingPathComponent("other.inputrc")
+        let alternate = TerminalHomeEnd(paths: f.paths, home: f.temp, shell: .bash, startupFile: manual, environment: env)
+        _ = try alternate.setInstalled(true)
+        try expect(Disk.info(manual) != nil && Disk.info(inputrc) == nil, "chosen configuration takes precedence")
+        _ = try alternate.setInstalled(false)
+        try expect(Disk.info(manual) == nil, "remove a file created solely for the integration")
+    }),
+    ("Bash and fish install shell-local Home and End without changing startup text around their blocks", { f in
+        let bash = TerminalHomeEnd(paths: f.paths, home: f.temp, shell: .bash)
+        let fish = TerminalHomeEnd(paths: f.paths, home: f.temp, shell: .fish)
+        let readline = Data("# Custom Readline settings\nset editing-mode vi\n".utf8)
+        let fishConfig = Data("# Custom fish settings\nset -gx KLW_TEST yes\n".utf8)
+        try Disk.atomic(readline, to: bash.startupFile)
+        try Disk.atomic(fishConfig, to: fish.startupFile)
+        for (integration, original) in [(bash, readline), (fish, fishConfig)] {
+            try expect(integration.setInstalled(true) == .installed, "install \(integration.shell.name)")
+            try expect(integration.status() == .installed, "read installed \(integration.shell.name) settings")
+            guard let live = try Disk.read(integration.startupFile)?.0 else { throw KLFailure("Missing shell config") }
+            let text = String(decoding: live, as: UTF8.self)
+            try expect(live.starts(with: original), "retain original configuration")
+            try expect(text.contains("\\e[7~") || text.contains("\\e\\[7~"), "Home sequence provided")
+            try expect(text.contains("beginning-of-line") && text.contains("end-of-line"), "editor motions configured")
+            try expect(!text.contains("TERM_PROGRAM") && !text.contains("\\C-a"), "app-independent native key sequences")
+            let check = try integration.setInstalled(false)
+            try expect(check == .missing && Disk.read(integration.startupFile)?.0 == original, "remove only app bindings")
+        }
+    }),
     ("macOS Terminal profile forwards real Home and End while preserving other key definitions", { _ in
         let raw = try AppleTerminalProfile.data(basicSettings: ["FontAntialias": true], keys: ["F704": "\u{1B}OP"])
         let profile = try PropertyListSerialization.propertyList(from: raw, format: nil) as? [String: Any]

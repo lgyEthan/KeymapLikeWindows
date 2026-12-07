@@ -27,6 +27,7 @@ struct AppNotice {
     @Published var keyboardResetReview: KeyboardResetReview?
     @Published var keyboardResetNotice: AppNotice?
     @Published var keyboardResetBackup: URL?
+    @Published private(set) var terminalShell = TerminalShell.loginShell ?? .zsh
     @Published private(set) var terminalHomeEndStatus: TerminalHomeEnd.Status?
     @Published private(set) var terminalHomeEndNotice: AppNotice?
     let paths = Paths.user()
@@ -380,16 +381,21 @@ struct AppNotice {
 
     func prepareRemoval() {
         let previouslyActive = windowsHomeEndActive
-        let terminal = TerminalHomeEnd(paths: paths)
+        let shellConfigurations = TerminalShell.allCases.map { terminalHomeEnd(for: $0) }
         execute({ controller in
-            _ = try terminal.setInstalled(false)
             _ = try controller.restoreForRemoval()
+            return shellConfigurations.compactMap { configuration -> String? in
+                do { try configuration.setInstalled(false); return nil }
+                catch { return error.localizedDescription }
+            }
         }) { [weak self] result in
-            guard let self, case .success = result else { return }
+            guard let self, case .success(let shellIssues) = result else { return }
             do {
                 try self.manageAgent(false)
                 let reminder = previouslyActive ? " Reopen Finder and affected apps to reload Home/End." : ""
-                self.notice = AppNotice(kind: .success, text: "Settings restored. Quit the app, then move KeymapLikeWindows.app to Trash." + reminder)
+                self.notice = shellIssues.isEmpty
+                    ? AppNotice(kind: .success, text: "Settings restored. Quit the app, then move KeymapLikeWindows.app to Trash." + reminder)
+                    : AppNotice(kind: .warning, text: "Keyboard settings restored. Review the shell settings before removing the app.\n" + shellIssues.joined(separator: "\n"))
             } catch {
                 self.notice = AppNotice(kind: .warning, text: "Settings restored. Disable the login helper in System Settings before removing the app. \(error.localizedDescription)")
             }
@@ -398,12 +404,59 @@ struct AppNotice {
         }
     }
 
+    private func configurationPreference(for shell: TerminalShell) -> String { "TerminalConfiguration.\(shell.rawValue)" }
+
+    private func terminalHomeEnd(for shell: TerminalShell) -> TerminalHomeEnd {
+        let selected = UserDefaults.standard.string(forKey: configurationPreference(for: shell))
+            .map { URL(fileURLWithPath: $0) }
+        return TerminalHomeEnd(paths: paths, shell: shell, startupFile: selected,
+                               environment: ProcessInfo.processInfo.environment)
+    }
+
+    var terminalConfigurationPath: String {
+        (terminalHomeEnd(for: terminalShell).startupFile.path as NSString).abbreviatingWithTildeInPath
+    }
+
+    var hasCustomTerminalConfiguration: Bool {
+        UserDefaults.standard.string(forKey: configurationPreference(for: terminalShell)) != nil
+    }
+
+    func selectTerminalShell(_ shell: TerminalShell) {
+        terminalShell = shell
+        terminalHomeEndStatus = nil
+        terminalHomeEndNotice = nil
+        refreshTerminalHomeEnd()
+    }
+
+    func chooseTerminalConfiguration() {
+        let shell = terminalShell
+        let panel = NSOpenPanel()
+        panel.message = "Choose the configuration file used by \(shell.name)."
+        panel.showsHiddenFiles = true
+        panel.directoryURL = terminalHomeEnd(for: shell).startupFile.deletingLastPathComponent()
+        panel.begin { [weak self] response in
+            guard response == .OK, let path = panel.url?.path else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                UserDefaults.standard.set(path, forKey: self.configurationPreference(for: shell))
+                if self.terminalShell == shell { self.selectTerminalShell(shell) }
+            }
+        }
+    }
+
+    func useDefaultTerminalConfiguration() {
+        UserDefaults.standard.removeObject(forKey: configurationPreference(for: terminalShell))
+        selectTerminalShell(terminalShell)
+    }
+
     func refreshTerminalHomeEnd() {
-        let terminal = TerminalHomeEnd(paths: paths)
+        let shell = terminalShell
+        let terminal = terminalHomeEnd(for: shell)
         queue.async { [weak self] in
             let outcome = Result { try terminal.status() }
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.terminalShell == shell,
+                      self.terminalHomeEnd(for: shell).startupFile == terminal.startupFile else { return }
                 switch outcome {
                 case .success(let status): self.terminalHomeEndStatus = status
                 case .failure(let error):
@@ -415,7 +468,7 @@ struct AppNotice {
     }
 
     func setTerminalHomeEnd(_ installed: Bool) {
-        let terminal = TerminalHomeEnd(paths: paths)
+        let terminal = terminalHomeEnd(for: terminalShell)
         terminalHomeEndNotice = nil
         execute({ _ in try terminal.setInstalled(installed) }) { [weak self] result in
             guard let self else { return }
@@ -423,8 +476,8 @@ struct AppNotice {
             case .success(let status):
                 self.terminalHomeEndStatus = status
                 self.terminalHomeEndNotice = AppNotice(kind: .success, text: installed
-                    ? "Open a new terminal tab to load Home / End for zsh."
-                    : "zsh Home / End removed. Open a new terminal tab to use its original bindings.")
+                    ? "Open a new \(terminal.shell.name) tab to load Home / End."
+                    : "\(terminal.shell.name) Home / End removed. Open a new tab to use its original bindings.")
             case .failure(let error):
                 self.terminalHomeEndNotice = AppNotice(kind: .warning, text: error.localizedDescription)
             }
@@ -842,19 +895,29 @@ struct SettingsView: View {
                 }
             }
             Section("Terminal Home / End") {
-                Text("Use Fn+← and Fn+→ to move within a zsh command line. Key bindings belong to the shell prompt.")
+                Text("Use Fn+← and Fn+→ to move within an interactive shell command line.")
                     .font(.callout).foregroundStyle(.secondary)
+                Picker("Shell", selection: Binding(get: { model.terminalShell }, set: model.selectTerminalShell)) {
+                    ForEach(TerminalShell.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                LabeledContent("Configuration", value: model.terminalConfigurationPath)
                 if let status = model.terminalHomeEndStatus {
                     switch status {
                     case .missing:
-                        Button("Install zsh Home / End") { model.setTerminalHomeEnd(true) }
+                        Button("Install \(model.terminalShell.name) Home / End") { model.setTerminalHomeEnd(true) }
                     case .installed:
-                        Button("Remove zsh Home / End") { model.setTerminalHomeEnd(false) }
+                        Button("Remove \(model.terminalShell.name) Home / End") { model.setTerminalHomeEnd(false) }
                     case .updateAvailable:
-                        Button("Update zsh Home / End") { model.setTerminalHomeEnd(true) }
+                        Button("Update \(model.terminalShell.name) Home / End") { model.setTerminalHomeEnd(true) }
                     }
                     if status == .installed {
                         Button("Open macOS Terminal Profile…") { model.openAppleTerminalProfile() }
+                    }
+                }
+                if model.terminalHomeEndStatus == nil || model.terminalHomeEndStatus == .missing {
+                    Button("Choose Configuration File…") { model.chooseTerminalConfiguration() }
+                    if model.hasCustomTerminalConfiguration {
+                        Button("Use Default Configuration File") { model.useDefaultTerminalConfiguration() }
                     }
                 }
                 if let notice = model.terminalHomeEndNotice { NoticeBanner(notice: notice) }

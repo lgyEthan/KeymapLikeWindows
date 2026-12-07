@@ -64,13 +64,13 @@ PC 키보드와 Mac 배열 외장 키보드를 함께 쓴다면 같은 화면의
 
 키가 예상과 다르게 동작하면 **Settings → Details**에서 배치 적용 여부와 도우미 상태를 확인합니다.
 
-### zsh 명령줄에서 Fn+왼쪽·오른쪽 쓰기
+### 터미널 명령줄에서 Fn+왼쪽·오른쪽 쓰기
 
-1. 앱의 **Settings → Preferences → Terminal Home / End**에서 **Install zsh Home / End**를 누릅니다. 이전 iTerm 전용 설정을 쓰고 있다면 **Update zsh Home / End**를 누릅니다. 앱이 `~/.zshrc`를 백업하고 추가한 부분을 관리합니다.
-2. iTerm2에서는 새 zsh 탭을 엽니다. macOS 기본 Terminal을 쓴다면 앱에서 **Open macOS Terminal Profile…**을 눌러 Home과 End를 키 입력으로 보내는 프로필을 엽니다. 이후에도 쓰려면 **Terminal → Settings → Profiles**에서 **Keymap Like Windows Home End**를 기본값으로 지정합니다.
-3. 명령줄에 글자를 입력한 뒤 **Fn+←**, **Fn+→**를 누르면 처음과 끝으로 이동합니다. 표준 Home·End 신호를 보내는 다른 터미널도 같은 zsh 설정을 사용할 수 있습니다. Vim과 비밀번호 프롬프트는 자체 방식으로 키를 처리합니다.
+1. 앱의 **Settings → Preferences → Terminal Home / End**에서 사용하는 셸을 선택하고 해당 셸의 **Install Home / End** 버튼을 누릅니다. zsh(`~/.zshrc`), Bash(`~/.inputrc`), fish(`~/.config/fish/config.fish`)를 각각 관리합니다. 실제 설정 파일의 경로가 화면에 표시된 경로와 다르면 **Choose Configuration File…**을 누릅니다. 이전 iTerm 전용 zsh 설정은 **Update zsh Home / End**로 업데이트합니다.
+2. iTerm2나 표준 Home·End 신호를 보내는 터미널에서는 새 탭을 엽니다. macOS 기본 Terminal을 쓴다면 앱에서 **Open macOS Terminal Profile…**을 눌러 **Keymap Like Windows Home End** 프로필을 가져옵니다. 새 창에서 이 프로필을 선택하거나 **Terminal → Settings → Profiles**에서 기본값으로 지정합니다.
+3. 셸 명령줄에 글자를 입력한 뒤 **Fn+←**, **Fn+→**를 누르면 줄 처음과 끝으로 이동합니다. 터미널은 표준 Home·End 신호를 전달합니다. Vim, 비밀번호 프롬프트, 앱에 전용 설정이 없는 셸은 이 키를 자체 설정으로 처리합니다.
 
-**Remove zsh Home / End**를 누르면 앱이 추가한 설정이 `~/.zshrc`에서 제거됩니다. 새 셸을 열면 제거가 반영됩니다.
+앱은 기존 셸 설정 파일을 백업합니다. 앱에서 셸을 선택한 뒤 해당 셸의 **Remove Home / End** 버튼을 누르면 앱이 추가한 부분이 제거됩니다. 새 셸을 열면 변경이 반영됩니다.
 
 ## Game 모드는 왜 쓰나요?
 

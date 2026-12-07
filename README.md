@@ -64,13 +64,13 @@ Live Home / End handles editable text in Finder, TextEdit, Slack, and Notion. Te
 
 If a key behaves differently than expected, check the layout and helper status under **Settings → Details**.
 
-### Fn+Left and Fn+Right in a zsh terminal
+### Fn+Left and Fn+Right in a terminal shell
 
-1. In Keymap Like Windows, go to **Settings → Preferences → Terminal Home / End** and click **Install zsh Home / End**. If you used the earlier iTerm-only setup, click **Update zsh Home / End**. The app backs up `~/.zshrc` and manages its own section in that file.
-2. In iTerm2, open a new zsh tab. For macOS Terminal, click **Open macOS Terminal Profile…** in the app to open the supplied profile, which sends Home and End as terminal keys. To use it for future windows, set **Keymap Like Windows Home End** as the default under **Terminal → Settings → Profiles**.
-3. Type some text at the prompt and press **Fn+←** and **Fn+→** to move to the beginning and end of the command line. Other terminal emulators can use the same zsh setup when they send standard Home and End sequences. Vim and password prompts keep handling their own input.
+1. Open **Settings → Preferences → Terminal Home / End**, select the shell you use, and click **Install Home / End** for that shell. The app manages zsh (`~/.zshrc`), Bash (`~/.inputrc`), and fish (`~/.config/fish/config.fish`) separately. If the displayed path differs from the file your shell uses, click **Choose Configuration File…**. An earlier iTerm-only zsh setup can be migrated with **Update zsh Home / End**.
+2. Open a new tab in iTerm2 or another emulator that sends Home and End as terminal keys. In macOS Terminal, click **Open macOS Terminal Profile…** in Keymap Like Windows. Select **Keymap Like Windows Home End** for new windows, or make it the default under **Terminal → Settings → Profiles**.
+3. Type some text at the shell prompt and press **Fn+←** and **Fn+→** to move to the beginning and end of the line. The terminal sends standard Home and End sequences. Vim, password prompts, and shells without an integration handle those sequences through their own settings.
 
-**Remove zsh Home / End** removes the app’s section from `~/.zshrc`. Open a new shell to pick up the change.
+The app backs up existing shell configurations. Select a shell and click **Remove Home / End** for that shell to remove the app’s section. Open a new shell to pick up the change.
 
 ## Why use Game mode?
 
