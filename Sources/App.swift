@@ -22,6 +22,7 @@ struct AppNotice {
     @Published var notice: AppNotice?
     @Published var agentMessage = "Off"
     @Published var approvalNeeded = false
+    @Published private(set) var loginStartupNeedsRepair = false
     @Published var agentNeedsAttention = false
     @Published var slackHomeEndStatus: SlackHomeEndStatus?
     @Published var keyboardResetReview: KeyboardResetReview?
@@ -41,7 +42,7 @@ struct AppNotice {
     private var sessionAgent: Process?
     private var retiringLoginAgent: DispatchSourceProcess?
     private var repairingLoginAgent = false
-    private var attemptedLoginAgentUpgrade = false
+    private var attemptedLoginStartupRepair = false
     private var attemptedSessionAgent = false
     private var keyTester: NSRunningApplication?
     @Published private(set) var openingKeyTester = false
@@ -92,8 +93,8 @@ struct AppNotice {
                     self.notice = AppNotice(kind: .warning, text: error.localizedDescription)
                 }
                 self.working = false
-                self.refreshAgent()
                 afterward?(completed)
+                self.refreshAgent()
                 if self.refreshPending {
                     self.refreshPending = false
                     self.refresh(preservingNotice: true)
@@ -212,7 +213,7 @@ struct AppNotice {
         guard snapshot?.journal.options.automatic == true, !repairingLoginAgent else { return }
         let service = SMAppService.agent(plistName: agentPlistName)
         guard service.status != .requiresApproval else { return }
-        attemptedLoginAgentUpgrade = true
+        attemptedLoginStartupRepair = true
         repairingLoginAgent = true
         Task { [weak self] in
             guard let self else { return }
@@ -239,7 +240,12 @@ struct AppNotice {
     }
 
     private func registerLoginAgent(_ service: SMAppService) throws {
-        try service.register()
+        do {
+            try service.register()
+        } catch {
+            // macOS can register the item while withholding permission to run.
+            guard service.status == .requiresApproval else { throw error }
+        }
         if let appBundleBuild { UserDefaults.standard.set(appBundleBuild, forKey: loginAgentBuildKey) }
     }
 
@@ -267,13 +273,17 @@ struct AppNotice {
         guard !repairingLoginAgent else { return }
         let service = SMAppService.agent(plistName: agentPlistName)
         if enabled {
-            if service.status == .notRegistered || service.status == .notFound { try registerLoginAgent(service) }
+            if service.status == .notRegistered || service.status == .notFound {
+                attemptedLoginStartupRepair = true
+                try registerLoginAgent(service)
+            }
         } else {
             if service.status == .enabled || service.status == .requiresApproval {
                 watchRetiringLoginAgent()
                 try service.unregister()
             }
             UserDefaults.standard.removeObject(forKey: loginAgentBuildKey)
+            attemptedLoginStartupRepair = false
         }
     }
 
@@ -287,11 +297,9 @@ struct AppNotice {
                 var message = "Could not update the login helper. \(error.localizedDescription)"
                 if case .failure(let operationError) = result { message = operationError.localizedDescription + "\n" + message }
                 self.notice = AppNotice(kind: .warning, text: message)
-                self.refreshAgent()
                 completion?(saved, false)
                 return
             }
-            self.refreshAgent()
             switch result {
             case .success: completion?(saved, true)
             case .failure: completion?(saved, false)
@@ -320,11 +328,16 @@ struct AppNotice {
     func refreshAgent() {
         let service = SMAppService.agent(plistName: agentPlistName)
         let loginEnabled = snapshot?.journal.options.automatic == true
-        approvalNeeded = loginEnabled && service.status == .requiresApproval
-        if loginEnabled, !approvalNeeded, !attemptedLoginAgentUpgrade, let appBundleBuild,
-           UserDefaults.standard.integer(forKey: loginAgentBuildKey) != appBundleBuild {
+        let status = service.status
+        approvalNeeded = loginEnabled && status == .requiresApproval
+        let registrationMissing = status == .notRegistered || status == .notFound
+        let outdatedRegistration = status == .enabled && appBundleBuild.map {
+            UserDefaults.standard.integer(forKey: loginAgentBuildKey) != $0
+        } == true
+        if loginEnabled, !attemptedLoginStartupRepair, registrationMissing || outdatedRegistration {
             repairLoginStartup()
         }
+        loginStartupNeedsRepair = loginEnabled && registrationMissing && !repairingLoginAgent
         agentNeedsAttention = false
         slackHomeEndStatus = nil
 
@@ -1190,6 +1203,9 @@ struct MainView: View {
         if model.approvalNeeded {
             return AppNotice(kind: .information, text: "Automatic startup at login needs approval in Settings.")
         }
+        if model.loginStartupNeedsRepair {
+            return AppNotice(kind: .warning, text: "Automatic startup needs repair. See Settings → Preferences.")
+        }
         if model.agentNeedsAttention && state?.wantsLiveHomeEnd != true {
             return AppNotice(kind: .warning, text: "Keyboard service needs attention. See Settings → Details.")
         }
@@ -1274,6 +1290,13 @@ struct MainView: View {
                 Spacer()
                 Button(model.openingKeyTester ? "Opening Test Keys…" : "Test Keys…") { model.openTestKeys() }
                     .disabled(model.working || model.openingKeyTester)
+            }
+
+            if let state, state.mode != .off, !state.options.automatic, !recovery {
+                Button("Reapply at login is off · Settings") { sheet = .settings }
+                    .buttonStyle(.link)
+                    .font(.callout)
+                    .disabled(!controlsAvailable)
             }
 
             if state?.mode == .game {

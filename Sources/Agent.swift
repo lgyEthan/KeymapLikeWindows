@@ -257,7 +257,6 @@ final class AgentShortcut {
 
 enum AgentMain {
     static func run(startedAtLogin: Bool) {
-        let currentBuild = appBundleBuild
         let paths = Paths.user()
         guard (try? Disk.directory(paths.root, create: false)) != nil else { return }
         let fd = open(paths.agentLock.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
@@ -266,26 +265,49 @@ enum AgentMain {
         var info = stat()
         guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
               info.st_uid == getuid(), info.st_nlink == 1 else { return }
-        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
-            // Replace a worker left running across an app update, even when
-            // the new executable still uses the same journal protocol.
-            let stopped = try? Store(paths).withLock {
-                guard let previous = AgentReport.running(in: paths),
-                      previous.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: currentBuild)
-                else { return false }
-                return kill(previous.pid, SIGTERM) == 0
-            }
-            guard stopped == true else { return }
-            let deadline = ProcessInfo.processInfo.systemUptime + 2
-            while flock(fd, LOCK_EX | LOCK_NB) != 0 {
-                guard ProcessInfo.processInfo.systemUptime < deadline else { return }
-                usleep(30_000)
-            }
+        let store = Store(paths)
+        guard claimLock(fd, store: store, startedAtLogin: startedAtLogin) else { return }
+        // A launch already queued by macOS can arrive after the app turns
+        // login startup off or prepares for removal.
+        if startedAtLogin, (try? store.withLock { try store.load().options.automatic }) != true {
+            return
         }
         // An NSApplication in this worker registers the main bundle with
         // Launch Services, which can send reopen requests to the worker.
         // Drive its event sources without registering a second application.
         let agent = Agent(); agent.begin(startedAtLogin: startedAtLogin)
         withExtendedLifetime(agent) { CFRunLoopRun() }
+    }
+
+    private enum Handoff { case retry, waitForExit, decline }
+
+    static func claimLock(_ fd: Int32, store: Store, startedAtLogin: Bool) -> Bool {
+        var deadline = ProcessInfo.processInfo.systemUptime + 2
+        var waitingForExit = false
+        repeat {
+            if flock(fd, LOCK_EX | LOCK_NB) == 0 { return true }
+            guard errno == EWOULDBLOCK || errno == EINTR else { return false }
+            // A worker may hold the lock before publishing its first report.
+            if !waitingForExit, let owner = AgentReport.running(in: store.paths) {
+                guard owner.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: appBundleBuild,
+                                             startedAtLogin: startedAtLogin) else { return false }
+                let handoff = try? store.withLock { () -> Handoff in
+                    guard AgentReport.running(in: store.paths)?.pid == owner.pid else { return .retry }
+                    if startedAtLogin, try !store.load().options.automatic { return .decline }
+                    // The journal lock keeps the outgoing worker from being
+                    // terminated while it is changing system settings.
+                    return kill(owner.pid, SIGTERM) == 0 ? .waitForExit : .retry
+                }
+                switch handoff {
+                case .retry: break
+                case .waitForExit:
+                    waitingForExit = true
+                    deadline = ProcessInfo.processInfo.systemUptime + 2
+                case .decline, nil: return false
+                }
+            }
+            usleep(30_000)
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return flock(fd, LOCK_EX | LOCK_NB) == 0
     }
 }

@@ -250,10 +250,12 @@ struct AgentReport: Codable {
         return report
     }
 
-    func needsReplacement(protocolVersion: Int, bundleBuild: Int?) -> Bool {
+    func needsReplacement(protocolVersion: Int, bundleBuild: Int?, startedAtLogin: Bool) -> Bool {
         if self.protocolVersion != protocolVersion { return self.protocolVersion < protocolVersion }
         guard let bundleBuild else { return false }
-        return (self.bundleBuild ?? 0) < bundleBuild
+        let runningBuild = self.bundleBuild ?? 0
+        if runningBuild != bundleBuild { return runningBuild < bundleBuild }
+        return startedAtLogin && !self.startedAtLogin
     }
 
     static func running(in paths: Paths) -> Self? {

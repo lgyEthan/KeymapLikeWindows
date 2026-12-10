@@ -1149,12 +1149,23 @@ let cases: [(String, (Fixture) throws -> Void)] = [
     ("updates replace older keyboard workers even with the same protocol", { _ in
         var report = AgentReport()
         report.bundleBuild = 111
-        try expect(report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 112), "older build")
-        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 111), "same build")
-        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 110), "newer worker survives")
+        report.startedAtLogin = true
+        try expect(report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 112, startedAtLogin: false), "older login build")
+        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 111, startedAtLogin: false), "same build")
+        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 110, startedAtLogin: true), "newer worker survives")
         report.bundleBuild = nil
         let decoded = try JSONDecoder().decode(AgentReport.self, from: JSONEncoder().encode(report))
-        try expect(decoded.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 112), "previous reports still decode")
+        try expect(decoded.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 112, startedAtLogin: false), "previous reports still decode")
+    }),
+    ("the login agent can take over from a same-build session agent", { _ in
+        var report = AgentReport()
+        report.bundleBuild = 117
+        try expect(report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 117, startedAtLogin: true), "login takes the active session's lock")
+        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 117, startedAtLogin: false), "a second session worker exits")
+        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion - 1, bundleBuild: 117, startedAtLogin: true), "an older protocol cannot take over")
+        report.startedAtLogin = true
+        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 117, startedAtLogin: true), "a second login worker exits")
+        try expect(!report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 117, startedAtLogin: false), "opening the app keeps the login worker")
     }),
     ("an active preset can wait for the first keyboard and catch up after fast user switching", { f in
         f.backend.devices = [:]
