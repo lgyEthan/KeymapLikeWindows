@@ -6,6 +6,10 @@
     <key>ProgramArguments</key>
     <array><string>KeymapLikeWindows</string><string>--login-agent</string></array>
     <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key><false/>
+    </dict>
     <key>LimitLoadToSessionType</key><string>Aqua</string>
     <key>ProcessType</key><string>Interactive</string>
     <key>Umask</key><integer>63</integer>
