@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 // Actual SwiftUI view rendered with display-only mock data. No normal app
-// initialization, preference write, service registration or hotkey occurs.
+// initialization, preference write, or service registration occurs.
 @main struct PreviewImage {
     @MainActor static func main() throws {
         let args = CommandLine.arguments
@@ -16,7 +16,6 @@ import AppKit
             journal.options.presetA = KeyboardPreset(modifierPermutation: .reverseCycle)
         }
         journal.options.automatic = true
-        journal.options.shortcut = true
         journal.activeOptions = journal.options
         if scenario == "recovery" {
             journal.phase = .recoveryRequired
@@ -50,7 +49,7 @@ import AppKit
             Feature(name: "Home / End", detail: "Bindings saved · reopen editors", level: .ok)
         ], alerts: ["Reopen Finder and other affected apps to reload Home/End."],
            keyboardReadback: journal.mode.isPreset ? KeyboardReadback(matching: matching, total: 2) : nil)
-        model.agentMessage = "Ctrl + Option + G active · auto reapply"
+        model.agentMessage = "Keyboard reconnect active"
         let content: AnyView
         switch scenario {
         case "preferences", "details":

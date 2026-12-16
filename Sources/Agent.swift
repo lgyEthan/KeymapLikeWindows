@@ -1,15 +1,10 @@
 import AppKit
-import ApplicationServices
-import Carbon
-import CoreGraphics
 import Darwin
 import Foundation
 
-// Native, idle event-driven helper. No polling timer runs while idle; device
-// arrivals and the registered hotkey are event-driven. Optional Slack
-// compatibility installs a separate per-process tap only when needed.
-// Never accepts a command from distributed notifications: they only trigger a
-// read of the authenticated local journal to update the shortcut registration.
+// Device arrivals, wake, and session activation drive keyboard reapplication.
+// Live Home/End installs a per-process tap only when needed. Distributed
+// notifications trigger a read of the authenticated local journal.
 private final class Agent {
     let paths = Paths.user()
     lazy var controller = Controller(paths: paths, backend: SystemBackend(paths: paths))
@@ -21,15 +16,9 @@ private final class Agent {
     }
     var deviceWatcher: NSObject?
     var observers: [NSObjectProtocol] = []
-    private lazy var shortcut = AgentShortcut(pressed: { [weak self] in self?.hotkeyPressed() },
-                                              changed: { [weak self] in self?.publishShortcut() })
-    private var shortcutMessage: String?
-    private var shortcutRevision: UInt64?
-    private var queuedShortcutRevision: UInt64?
-    var busy = false, pendingPress = false, pendingSync = false
+    var busy = false, pendingSync = false
     var pendingOrigin: Origin?
     var debounce: DispatchWorkItem?
-    var pressedAt = 0.0, lastFire = 0.0
 
     private func installWatcherIfNeeded() {
         guard deviceWatcher == nil else { return }
@@ -39,7 +28,7 @@ private final class Agent {
     func begin(startedAtLogin: Bool) {
         report.startedAtLogin = startedAtLogin
         installWatcherIfNeeded()
-        observers.append(DistributedNotificationCenter.default().addObserver(forName: stateChanged, object: nil, queue: .main) { [weak self] _ in self?.syncHotkey() })
+        observers.append(DistributedNotificationCenter.default().addObserver(forName: stateChanged, object: nil, queue: .main) { [weak self] _ in self?.refreshState() })
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.scheduleDevice() })
         observers.append(workspace.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.run(.sessionActivation) })
@@ -55,10 +44,9 @@ private final class Agent {
         let item = DispatchWorkItem { [weak self] in self?.run(.device) }
         debounce = item; DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: item)
     }
-    func run(_ origin: Origin, expectedRevision: UInt64? = nil) {
+    func run(_ origin: Origin) {
         if busy {
-            if let expectedRevision { queuedShortcutRevision = expectedRevision }
-            else if origin == .sessionActivation || pendingOrigin == nil { pendingOrigin = origin }
+            if origin == .sessionActivation || pendingOrigin == nil { pendingOrigin = origin }
             return
         }
         busy = true; report.message = "Checking mode…"; publish()
@@ -66,192 +54,59 @@ private final class Agent {
         queue.async { [weak self] in
             var failure: String?
             do {
-                if origin == .shortcut { _ = try c.toggleFromShortcut(expectedRevision: expectedRevision) }
-                else { _ = try c.resume(origin: origin) }
+                _ = try c.resume(origin: origin)
             } catch { failure = error.localizedDescription }
             let state = try? c.state()
-            let keyboard = try? c.backend.keyboards()
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.busy = false; self.report.lastError = failure
-                self.configure(state, keyboards: keyboard)
+                self.configure(state)
                 self.continuePending()
             }
         }
     }
-    func syncHotkey() {
+    func refreshState() {
         if busy { pendingSync = true; return }
         installWatcherIfNeeded()
         busy = true
         let c = controller
         queue.async { [weak self] in
-            let state = try? c.state(), keyboard = try? c.backend.keyboards()
+            let state = try? c.state()
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.busy = false
                 if state?.phase == .stable && state?.error == nil { self.report.lastError = nil }
-                self.configure(state, keyboards: keyboard)
+                self.configure(state)
                 self.continuePending()
             }
         }
     }
     func continuePending() {
-        if let revision = queuedShortcutRevision {
-            queuedShortcutRevision = nil
-            if shortcutRevision == revision { run(.shortcut, expectedRevision: revision); return }
-        }
         if let next = pendingOrigin { pendingOrigin = nil; pendingSync = false; run(next) }
-        else if pendingSync { pendingSync = false; syncHotkey() }
+        else if pendingSync { pendingSync = false; refreshState() }
     }
-    func unregister() {
-        shortcutRevision = nil
-        shortcutMessage = nil
-        shortcut.configure(nil)
-        report.registered = false
-    }
-    private func publishShortcut() {
-        guard let shortcutMessage else { return }
-        report.registered = shortcut.status == .registered
-        switch shortcut.status {
-        case .starting: report.message = "Starting shortcut…"
-        case .registered: report.message = shortcutMessage
-        case .unavailable: report.message = "Shortcut unavailable or in use · use app"
-        }
-        publish()
-    }
-    func configure(_ state: Journal?, keyboards: [Keyboard]?) {
+    func configure(_ state: Journal?) {
         slackKeys.setEnabled(state?.wantsLiveHomeEnd == true)
-        guard let state = state else { unregister(); report.message = "Mode record unavailable · open app"; publish(); return }
+        guard let state = state else {
+            report.message = "Mode record unavailable · open app"
+            publish()
+            return
+        }
         if !state.needsKeyboardAgent {
-            unregister()
             report.message = "Off"
             publish()
             CFRunLoopStop(CFRunLoopGetMain())
             return
         }
-        guard state.phase == .stable else { unregister(); report.message = "Restoration required · open app"; publish(); return }
-        let reconnect = state.wantsKeyboardReconnect
-            ? (report.watcher ? "Keyboard reconnect active" : "Keyboard reconnect watcher unavailable") : nil
-        guard state.options.shortcut else {
-            unregister()
-            if let reconnect {
-                report.message = reconnect
-            } else if state.options.automatic {
-                report.message = "Login helper active"
-            } else {
-                report.message = "Live Home / End helper enabled"
-            }
-            publish(); return
+        if state.phase != .stable {
+            report.message = "Restoration required · open app"
+        } else if state.wantsKeyboardReconnect {
+            report.message = report.watcher ? "Keyboard reconnect active" : "Keyboard reconnect watcher unavailable"
+        } else if state.options.automatic {
+            report.message = "Login helper active"
+        } else {
+            report.message = "Live Home / End helper enabled"
         }
-        guard let keyboards, !keyboards.isEmpty else {
-            unregister(); report.message = "Shortcut unavailable · keyboard readback unavailable"; publish(); return
-        }
-        let preset = state.mode.isPreset ? state.activeOptions.preset(for: state.mode) : nil
-        guard let chord = GameShortcutChord.detect(in: keyboards, preset: preset) else {
-            unregister(); report.message = "Shortcut ambiguous with existing key mappings · use app"; publish(); return
-        }
-        let wanted: UInt32
-        let combo: String
-        switch chord {
-        case .controlOption: wanted = UInt32(controlKey | optionKey); combo = "⌃⌥G"
-        case .commandOption: wanted = UInt32(cmdKey | optionKey); combo = "⌘⌥G"
-        case .commandControl: wanted = UInt32(cmdKey | controlKey); combo = "⌘⌃G"
-        }
-        shortcutRevision = state.revision
-        shortcutMessage = ["Game shortcut active (macOS \(combo))", reconnect].compactMap { $0 }.joined(separator: " · ")
-        shortcut.configure(wanted)
-        publishShortcut()
-    }
-    func hotkeyPressed() {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard let revision = shortcutRevision, !pendingPress, queuedShortcutRevision == nil, now - lastFire > 0.8 else { return }
-        pendingPress = true; pressedAt = now
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.awaitRelease(revision: revision) }
-    }
-    func awaitRelease(revision: UInt64) {
-        guard pendingPress else { return }
-        let flags = CGEventSource.flagsState(.combinedSessionState)
-        let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
-        if flags.intersection(modifiers).isEmpty {
-            pendingPress = false; lastFire = ProcessInfo.processInfo.systemUptime
-            if shortcutRevision == revision { run(.shortcut, expectedRevision: revision) }
-        } else if ProcessInfo.processInfo.systemUptime - pressedAt < 8 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.awaitRelease(revision: revision) }
-        } else { pendingPress = false; report.lastError = "Release the modifier keys and try again."; publish() }
-    }
-}
-
-final class AgentShortcut {
-    enum Status { case starting, registered, unavailable }
-
-    private(set) var status = Status.unavailable
-    private var desired: UInt32?
-    private var running: UInt32?
-    private var process: Process?
-    private var stopping = false
-    private let executableURL: URL
-    private let pressed: () -> Void
-    private let changed: () -> Void
-
-    init(executableURL: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/KeymapShortcut"),
-         pressed: @escaping () -> Void, changed: @escaping () -> Void) {
-        self.executableURL = executableURL
-        self.pressed = pressed
-        self.changed = changed
-    }
-
-    func configure(_ flags: UInt32?) {
-        desired = flags
-        if let process {
-            if running != flags && !stopping {
-                stopping = true
-                status = .starting
-                if process.isRunning { process.terminate() }
-            }
-            return
-        }
-        guard let flags else { return }
-        let child = Process()
-        child.executableURL = executableURL
-        child.arguments = [String(flags)]
-        child.standardInput = Pipe()
-        child.standardError = FileHandle.nullDevice
-        let output = Pipe()
-        child.standardOutput = output
-        output.fileHandleForReading.readabilityHandler = { [weak self, weak child] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil }
-            DispatchQueue.main.async {
-                guard let self, let child, self.process === child, !self.stopping else { return }
-                for byte in data {
-                    switch byte {
-                    case 82: self.status = .registered; self.changed()
-                    case 80: if self.status == .registered { self.pressed() }
-                    default: break
-                    }
-                }
-            }
-        }
-        child.terminationHandler = { [weak self] child in
-            DispatchQueue.main.async {
-                guard let self, self.process === child else { return }
-                self.process = nil
-                self.running = nil
-                let reconfigure = self.stopping
-                self.stopping = false
-                self.status = .unavailable
-                if reconfigure { self.configure(self.desired) }
-                self.changed()
-            }
-        }
-        do {
-            try child.run()
-            process = child
-            running = flags
-            status = .starting
-        } catch {
-            output.fileHandleForReading.readabilityHandler = nil
-            status = .unavailable
-        }
+        publish()
     }
 }
 

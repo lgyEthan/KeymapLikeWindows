@@ -183,6 +183,9 @@ final class Store {
     }
     func save(_ value: inout Journal, installation: String? = nil) throws {
         let id: String = try installation ?? self.installation(create: false)
+        value.options.shortcut = false
+        value.activeOptions.shortcut = false
+        value.returnMode = .off
         try value.validate(installation: id)
         guard value.revision < UInt64.max else { throw KLFailure("Recovery journal revision exhausted.") }
         value.revision += 1

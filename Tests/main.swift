@@ -159,28 +159,23 @@ let cases: [(String, (Fixture) throws -> Void)] = [
                    "GL diagram shows the Mac swap in Mac key order")
         let blank = try f.controller.select(.presetA)
         try expect(blank.mode == .presetA && !blank.ownsSettings && f.backend.calls.isEmpty, "blank preset owns nothing")
-        try f.options { $0.shortcut = true }
-        _ = try f.controller.toggleFromShortcut()
-        try expect(try f.controller.state().returnMode == .presetA, "Game returns to B")
-        _ = try f.controller.toggleFromShortcut()
-        try expect(try f.controller.state().mode == .presetA, "shortcut restored B")
         _ = try f.controller.select(.off); try f.original()
     }),
     ("Both slots can assign and apply all six layouts to both sides", { f in
-        let cases: [(ModifierPermutation, [PresetKey], GameShortcutChord)] = [
-            (.identity, [.control, .option, .command], .controlOption),
-            (.swapControlOption, [.option, .control, .command], .controlOption),
-            (.swapControlCommand, [.command, .option, .control], .commandOption),
-            (.swapOptionCommand, [.control, .command, .option], .commandControl),
-            (.forwardCycle, [.option, .command, .control], .commandOption),
-            (.reverseCycle, [.command, .control, .option], .commandControl)
+        let cases: [(ModifierPermutation, [PresetKey])] = [
+            (.identity, [.control, .option, .command]),
+            (.swapControlOption, [.option, .control, .command]),
+            (.swapControlCommand, [.command, .option, .control]),
+            (.swapOptionCommand, [.control, .command, .option]),
+            (.forwardCycle, [.option, .command, .control]),
+            (.reverseCycle, [.command, .control, .option])
         ]
         let inputs: [PresetKey] = [.control, .option, .command]
         try expect(Set(cases.map { $0.1 }).count == 6 && cases.count == ModifierPermutation.allCases.count, "every permutation is covered")
         f.backend.devices["101"]?.builtIn = false
         let baseline = f.backend.devices
         for slot: Mode in [.windows, .presetA] {
-            for (permutation, outputs, shortcut) in cases {
+            for (permutation, outputs) in cases {
                 try expect(inputs.map { permutation.output(for: $0) } == outputs, "keycap diagrams show the actual outputs")
                 let selected = try f.controller.assignLayout(.permutation(permutation), to: slot)
                 try expect(selected.mode == slot && selected.activeOptions.preset(for: slot).modifierPermutation == permutation,
@@ -195,24 +190,22 @@ let cases: [(String, (Fixture) throws -> Void)] = [
                     }
                 }
                 try expect(try f.controller.inspect().keyboardReadback?.allMatch == true, "readback confirms the applied preset")
-                try expect(GameShortcutChord.detect(in: keyboards, preset: selected.activeOptions.preset(for: slot)) == shortcut, "chord follows the assigned outputs")
             }
         }
         _ = try f.controller.select(.off)
         try expect(f.backend.devices == baseline, "independent mappings return when leaving the slots")
     }),
-    ("Slot assignments keep independent options and clearing B removes its Game return target", { f in
-        try f.options { $0.externalKeyboardOrder = .mac; $0.shortcut = true }
+    ("Slot assignments keep independent options when clearing B in Game", { f in
+        try f.options { $0.externalKeyboardOrder = .mac }
         let a = try f.controller.assignLayout(.permutation(.forwardCycle), to: .windows)
         try expect(a.options.keyboardOrder == .mac && a.options.homeEnd, "custom A keeps GL preferences and Home/End")
         let b = try f.controller.assignLayout(.permutation(.swapControlOption), to: .presetA)
         try expect(b.options.preset(for: .windows).layout == .permutation(.forwardCycle), "B does not edit A")
         try expect(!b.options.preset(for: .presetA).homeEnd, "B keeps its own Home/End")
-        _ = try f.controller.toggleFromShortcut()
+        _ = try f.controller.select(.game)
         let cleared = try f.controller.assignLayout(.unassigned, to: .presetA)
-        try expect(cleared.mode == .game && cleared.returnMode == .off, "clear leaves Game active and drops the empty return target")
+        try expect(cleared.mode == .game, "clear leaves Game active")
         try expect(!cleared.options.preset(for: .presetA).isConfigured, "B is empty again")
-        _ = try f.controller.toggleFromShortcut()
         let gl = try f.controller.assignLayout(.automatic(.mac), to: .windows)
         try expect(gl.options.preset(for: .windows).layout == .automatic(.mac), "GL can be reapplied to A")
         try expect(try f.controller.inspect().keyboardReadback?.allMatch == true, "GL verified")
@@ -239,7 +232,7 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         _ = try f.controller.assignLayout(.permutation(.forwardCycle), to: .presetA)
         _ = try f.controller.setHomeEnd(true)
         try f.options {
-            $0.shortcut = true
+            $0.airPods = true
             $0.presetA?.overrides[id]?.keys[.end] = .home
         }
         let saved = try f.controller.updateOptions(draft, editedFrom: initial)
@@ -247,7 +240,7 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         try expect(b.layout == .permutation(.forwardCycle) && b.homeEnd, "saved layout and later Home/End toggle survive")
         try expect(b.overrides[id]?.keys == [.end: .home] && b.overrides[id]?.externalOrder == .mac,
                    "removing one key preserves another key edited on the same model and saves its order")
-        try expect(saved.options.automatic && saved.options.shortcut, "independent helper changes survive")
+        try expect(saved.options.automatic && saved.options.airPods, "independent helper and Game options survive")
     }),
     ("the external-order preference updates adaptive GL in either slot on reapplication", { f in
         let selected = try f.controller.assignLayout(.automatic(.pc), to: .presetA)
@@ -268,8 +261,8 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         try expect(try f.controller.state() == a && f.controller.binding.matches(),
                    "stale B switch preserved A's settings, mode and active Home/End bindings")
     }),
-    ("clearing the final slot-B option restores Original and clears an empty Game return target", { f in
-        try f.options { $0.presetA = KeyboardPreset(homeEnd: true); $0.shortcut = true }
+    ("clearing the final slot-B option restores Original only when B is active", { f in
+        try f.options { $0.presetA = KeyboardPreset(homeEnd: true) }
         f.backend.override = true
         _ = try f.controller.select(.presetA)
         try expect(try f.controller.binding.matches(), "Home/End-only slot can coexist with saved modifier settings")
@@ -278,19 +271,20 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         try f.original()
         try f.options { $0.presetA = KeyboardPreset(homeEnd: true) }
         _ = try f.controller.select(.presetA)
-        let game = try f.controller.toggleFromShortcut()
+        let game = try f.controller.select(.game)
         var draft = game.options
         draft.presetA?.homeEnd = false
         let updated = try f.controller.updateOptions(draft, editedFrom: game.options)
-        try expect(updated.mode == .game && updated.returnMode == .off, "removing the last behavior while in Game resets its return target")
-        _ = try f.controller.toggleFromShortcut()
+        try expect(updated.mode == .game && !updated.options.preset(for: .presetA).isConfigured, "B is cleared while Game stays active")
+        _ = try f.controller.select(.off)
         try f.original()
     }),
     ("saving an unrelated setting in Game does not enable a pending privileged option", { f in
-        try f.options { $0.shortcut = true; $0.awdl = true }
-        let game = try f.controller.toggleFromShortcut()
+        try f.options { $0.awdl = true }
+        f.backend.cancelAWDL = true
+        let game = try f.controller.select(.game)
         let calls = f.backend.calls
-        try expect(game.options.awdl && !game.activeOptions.awdl, "shortcut defers privileged AWDL")
+        try expect(game.options.awdl && !game.activeOptions.awdl, "declining authorization leaves the saved AWDL option pending")
         var draft = game.options
         draft.externalKeyboardOrder = .mac
         let saved = try f.controller.updateOptions(draft, editedFrom: game.options, applyGame: true)
@@ -368,11 +362,11 @@ let cases: [(String, (Fixture) throws -> Void)] = [
     ("opening an existing active line-edge preset adopts live input once, independent of login", { f in
         _ = try f.controller.select(.windows)
         try expect(try f.controller.binding.matches(), "old install used Cocoa bindings")
-        try f.controller.preferLiveHomeEnd()
+        try f.controller.migrateSavedSettings()
         let state = try f.controller.state()
         try expect(state.wantsLiveHomeEnd && state.needsKeyboardAgent && !state.options.automatic, "live needs a session worker by itself")
         try expect(try f.controller.binding.snapshot() == f.originalBinding, "only the app-owned Cocoa bindings were restored")
-        try f.controller.preferLiveHomeEnd()
+        try f.controller.migrateSavedSettings()
         try expect(try f.controller.state().revision == state.revision, "the upgrade is idempotent")
         _ = try f.controller.select(.off)
         try expect(try !f.controller.state().needsKeyboardAgent, "no session worker for an inactive live profile")
@@ -381,7 +375,7 @@ let cases: [(String, (Fixture) throws -> Void)] = [
     ("a saved AppKit-only choice remains in place when opening the app", { f in
         try f.options { $0.slackHomeEnd = false; $0.presetA = KeyboardPreset(homeEnd: true) }
         let state = try f.controller.select(.presetA)
-        try f.controller.preferLiveHomeEnd()
+        try f.controller.migrateSavedSettings()
         try expect(try f.controller.state().revision == state.revision, "explicit fallback is left alone")
         try expect(try !f.controller.state().needsKeyboardAgent && f.controller.binding.matches(), "Cocoa keeps working without a session worker")
     }),
@@ -443,8 +437,6 @@ let cases: [(String, (Fixture) throws -> Void)] = [
             try expect(logical([commandPosition, 0x70000002C]) == [control, 0x70000002C], "the key next to Space switches input sources")
             try expect(logical([control, 0x700000006]) == [command, 0x700000006], "Ctrl+C copies under either layout")
         }
-        let keyboards = try f.backend.keyboards()
-        try expect(GameShortcutChord.detect(in: keyboards, preset: KeyboardPreset(order: .pc)) == .commandOption, "the helper can register Command+Option on both orders")
         try expect(try f.controller.inspect().keyboardReadback?.allMatch == true, "both keyboard orders verify")
         _ = try f.controller.select(.off)
         try expect(f.backend.devices == baseline, "both device baselines are restored")
@@ -522,73 +514,6 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         try expect(owned.count == 2 && owned.allSatisfy { $0.after.isEmpty && $0.cleared == [option] }, "backup records removal without a replacement")
         _ = try f.controller.select(.off)
         try expect(f.backend.devices == baseline, "the exact previous Option maps are restored")
-    }),
-    ("Game shortcut follows the physical keys of the selected layout and device overrides", { _ in
-        let gl = KeyboardPreset(order: .pc)
-        var external = Keyboard(id: "173", name: "PC", map: [:], builtIn: false)
-        external.map = external.assignments(for: gl)
-        let builtIn = Keyboard(id: "174", name: "Mac", map: modifierMap, builtIn: true)
-        try expect(GameShortcutChord.detect(in: [external, builtIn], preset: gl) == .commandOption,
-                   "adaptive GL uses left Win on PC and Option on Mac")
-        var mixed = gl
-        mixed.overrides["456:789"] = KeyboardOverride(name: "Mac external", externalOrder: .mac)
-        var macExternal = Keyboard(id: "175", name: "Mac external", map: [:], builtIn: false, modelID: "456:789")
-        macExternal.map = macExternal.assignments(for: mixed)
-        try expect(GameShortcutChord.detect(in: [external, macExternal, builtIn], preset: mixed) == .commandOption,
-                   "each external keyboard uses its own saved key order")
-        try expect(GameShortcutChord.detect(in: [external]) == nil, "Game/Original use the physical Alt key even with an independent GL map")
-        let control = PresetKey.control.usages, option = PresetKey.option.usages, command = PresetKey.command.usages
-        external.map[String(control[0])] = control[0]
-        external.map[String(control[1])] = control[1]
-        try expect(GameShortcutChord.detect(in: [external], preset: gl) == .controlOption, "GL override keeps physical left Win and right Alt")
-        try expect(GameShortcutChord.detect(in: [external, builtIn], preset: gl) == nil, "conflicting logical shortcuts cannot be registered globally")
-        external.map[String(option[1])] = command[1]
-        try expect(GameShortcutChord.detect(in: [external], preset: gl) == nil, "asymmetric outputs conflict")
-        external.map = [String(control[1]): option[1], String(option[1]): control[1]]
-        try expect(GameShortcutChord.detect(in: [external]) == nil, "mixed left and right keys must work too")
-        external.map = [String(0x70000000A): 0x70000000B]
-        try expect(GameShortcutChord.detect(in: [external]) == nil, "remapped G cannot activate the physical shortcut")
-    }),
-    ("a held Game shortcut cannot toggle a newer profile or changed settings", { f in
-        try f.options { $0.shortcut = true }
-        let pressed = try f.controller.select(.windows)
-        let changed = try f.controller.assignLayout(.permutation(.forwardCycle), to: .presetA)
-        let calls = f.backend.calls
-        let release = try f.controller.toggleFromShortcut(expectedRevision: pressed.revision)
-        try expect(release == changed && f.backend.calls == calls, "stale key release preserves the newer slot")
-        try f.options { $0.automatic = true }
-        let settings = try f.controller.state()
-        try expect(try f.controller.toggleFromShortcut(expectedRevision: changed.revision) == settings,
-                   "settings changes also invalidate an already-held gesture")
-        try expect(try f.controller.toggleFromShortcut(expectedRevision: settings.revision).mode == .game,
-                   "a fresh press on the current profile still toggles")
-    }),
-    ("rapid shortcut reconfiguration restores the desired registration after its predecessor exits", { f in
-        let executable = f.temp.appendingPathComponent("fake-shortcut")
-        try Disk.atomic(Data("#!/bin/sh\nprintf R\nexec /bin/cat >/dev/null\n".utf8), to: executable, mode: 0o700)
-        let shortcut = AgentShortcut(executableURL: executable, pressed: {}, changed: {})
-        func waitFor(_ status: AgentShortcut.Status) throws {
-            let timeout = Date().addingTimeInterval(4)
-            while shortcut.status != status && Date() < timeout {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.02))
-            }
-            try expect(shortcut.status == status, "shortcut helper reached requested state")
-        }
-        defer { shortcut.configure(nil) }
-        shortcut.configure(1)
-        try waitFor(.registered)
-        shortcut.configure(2)
-        shortcut.configure(1)
-        try waitFor(.registered)
-        shortcut.configure(nil)
-        try waitFor(.unavailable)
-    }),
-    ("the physical mode hotkey follows native, corrected, and earlier modifier layouts", { _ in
-        func keyboard(_ map: KeyMap) -> Keyboard { Keyboard(id: "101", name: "Keyboard", map: map, builtIn: true) }
-        try expect(GameShortcutChord.detect(in: [keyboard([:])]) == .controlOption, "Control+Option")
-        try expect(GameShortcutChord.detect(in: [keyboard(modifierMap)]) == .commandOption, "Command+Option")
-        try expect(GameShortcutChord.detect(in: [keyboard(legacyModifierMap)]) == .commandControl, "Command+Control")
-        try expect(GameShortcutChord.detect(in: [keyboard(modifierMap), keyboard(legacyModifierMap)]) == nil, "mixed mappings are ambiguous")
     }),
     ("Slack Home and End send native line or document motions with Shift preserved", { _ in
         for (source, line, document) in [(kVK_Home, kVK_LeftArrow, kVK_UpArrow), (kVK_End, kVK_RightArrow, kVK_DownArrow)] {
@@ -1022,26 +947,6 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         try expect(f.backend.prefs[PrefKey(domain: .airDrop, scope: .any, key: "DiscoverableMode")] == .text("Off"), "AirDrop off")
         _ = try f.controller.select(.off); try f.original(); try expect(f.backend.audio?.running == false, "audio stopped")
     }),
-    ("hotkey returns from Game to Windows", { f in
-        try f.options { $0.shortcut = true; $0.homeEnd = true }; _ = try f.controller.select(.windows)
-        _ = try f.controller.toggleFromShortcut(); try expect(try f.controller.state().mode == .game, "entered Game")
-        _ = try f.controller.toggleFromShortcut(); try expect(try f.controller.state().mode == .windows, "returned Windows")
-        try f.mapped(); _ = try f.controller.select(.off); try f.original()
-    }),
-    ("hotkey returns from Game to Original", { f in
-        try f.options { $0.shortcut = true }; _ = try f.controller.toggleFromShortcut(); _ = try f.controller.toggleFromShortcut(); try f.original()
-    }),
-    ("shortcut never obtains AWDL privilege", { f in
-        try f.options { $0.shortcut = true; $0.awdl = true }; _ = try f.controller.toggleFromShortcut()
-        try expect(f.backend.awdlValue == true && !f.backend.calls.contains("awdl"), "AWDL untouched")
-        _ = try f.controller.toggleFromShortcut(); try f.original()
-    }),
-    ("privileged AWDL restore through shortcut stops before other changes", { f in
-        try f.options { $0.shortcut = true; $0.awdl = true }; _ = try f.controller.select(.game)
-        let count = f.backend.calls.count; try fails { _ = try f.controller.toggleFromShortcut() }
-        try expect(f.backend.calls.count == count && (try f.controller.state().mode) == .game && f.backend.awdlValue == false, "Game left intact")
-        _ = try f.controller.select(.off); try f.original()
-    }),
     ("AWDL authorization cancelled on entry leaves ordinary Game active", { f in
         f.backend.cancelAWDL = true; try f.options { $0.awdl = true }; _ = try f.controller.select(.game)
         let state = try f.controller.state()
@@ -1156,6 +1061,10 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         report.bundleBuild = nil
         let decoded = try JSONDecoder().decode(AgentReport.self, from: JSONEncoder().encode(report))
         try expect(decoded.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: 112, startedAtLogin: false), "previous reports still decode")
+        report.protocolVersion = agentProtocolVersion - 1
+        report.registered = true
+        try expect(report.needsReplacement(protocolVersion: agentProtocolVersion, bundleBuild: nil, startedAtLogin: false),
+                   "a worker with an active registration can be replaced even without a build number")
     }),
     ("the login agent can take over from a same-build session agent", { _ in
         var report = AgentReport()
@@ -1361,11 +1270,31 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         f.backend.devices["101"]?.map = [:]; _ = try f.controller.resume(origin: .login)
         try expect(f.backend.calls.count == calls && f.backend.devices["101"]?.map == [:], "no automatic writes")
     }),
-    ("prepare removal restores and disables queued shortcuts atomically", { f in
-        try f.options { $0.automatic = true; $0.shortcut = true; $0.homeEnd = true }
+    ("upgrading clears a saved Game shortcut and preserves the active mode", { f in
+        try f.options { $0.airPods = true }
+        var previous = try f.controller.select(.game)
+        previous.options.shortcut = true
+        previous.activeOptions.shortcut = true
+        previous.returnMode = .windows
+        let bytes = try Store.envelope(previous)
+        try Disk.atomic(bytes, to: f.paths.state)
+        try Disk.atomic(bytes, to: f.paths.mirror)
+
+        let existing = try f.controller.state()
+        try expect(existing.options.shortcut && !existing.needsKeyboardAgent, "the legacy preference never starts a worker")
+        try f.controller.migrateSavedSettings()
+        let saved = try f.controller.state()
+        try expect(saved.revision > previous.revision, "opening the app migrates the journal")
+        try expect(try Disk.read(f.paths.state)?.0 == Disk.read(f.paths.mirror)?.0, "both journal copies reflect the migration")
+        try expect(!saved.options.shortcut && !saved.activeOptions.shortcut && saved.returnMode == .off, "obsolete fields are cleared")
+        try expect(saved.mode == .game && saved.options.airPods && saved.activeOptions.airPods, "Game and its options stay active")
+        _ = try f.controller.select(.off); try f.original()
+    }),
+    ("prepare removal restores settings and disables login reapplication", { f in
+        try f.options { $0.automatic = true; $0.slackHomeEnd = true; $0.homeEnd = true }
         _ = try f.controller.select(.windows); _ = try f.controller.restoreForRemoval(); try f.original()
-        try expect(try !f.controller.state().options.needsAgent, "agent options disabled")
-        let count = f.backend.calls.count; try fails { _ = try f.controller.toggleFromShortcut() }
+        try expect(try !f.controller.state().needsKeyboardAgent, "agent options disabled")
+        let count = f.backend.calls.count
         _ = try f.controller.resume(origin: .login); try expect(f.backend.calls.count == count, "queued helper cannot re-enter mode")
     })
 ]

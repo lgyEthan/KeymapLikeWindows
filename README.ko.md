@@ -73,19 +73,6 @@ PC 키보드와 Mac 배열 외장 키보드를 함께 쓴다면 같은 화면의
 
 게임이 끝나면 배치를 저장해 둔 **A**나 **B**, 또는 **Return to original**을 누릅니다. Game이 바꾼 설정을 되돌리고, 게임 전에 실행 중이던 Magnet도 다시 엽니다.
 
-### Game 모드 단축키
-
-**Settings → Preferences → Background helper**에서 **Physical Ctrl + Option + G shortcut**을 켜고 **Save**를 누릅니다. 아래 표는 키보드 왼쪽 보조 키에 적힌 이름을 기준으로 합니다.
-
-| 키보드 | 초기 Preset-GL을 쓸 때 | Game에서 기본 키 배치로 돌아왔을 때 |
-| --- | --- | --- |
-| Mac 키보드 | **Ctrl + Option + G** | **Ctrl + Option + G** |
-| Ctrl · Win · Alt로 설정한 PC 키보드 | **Ctrl + Win + G** | **Ctrl + Alt + G** |
-
-초기 Preset-GL에서 PC 키보드 오른쪽 보조 키로 누를 때는 **오른쪽 Ctrl + 오른쪽 Alt + G**를 씁니다. 여섯 고정 배치 중 하나를 골랐다면 Mac 키보드에서는 **Ctrl + Option + G**, PC 키보드에서는 **Ctrl + Alt + G**를 누릅니다. 앱은 이 키들이 macOS에 보내는 조합을 단축키로 등록합니다. 연결된 키보드마다 등록할 조합이 다르면 앱에서 모드를 바꿉니다. 단축키 상태는 **Settings → Details**에서 확인할 수 있습니다.
-
-**Disable AWDL**을 쓰는 경우에는 앱에서 모드를 바꿔 관리자 승인을 진행합니다.
-
 ## 키보드 재연결과 로그인 시 자동 적용
 
 배치를 적용하고 나면 앱 창을 닫아도 됩니다. 현재 로그인 세션에서는 새 키보드를 연결하면 도우미가 활성 프리셋을 적용합니다. Live Home / End를 켜 둔 경우 이 기능도 계속 쓸 수 있습니다.

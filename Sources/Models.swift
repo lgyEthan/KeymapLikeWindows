@@ -7,7 +7,7 @@ let agentLabel = "com.giyeoklee.keymaplikewindows.agent"
 let stateChanged = Notification.Name("com.giyeoklee.keymaplikewindows.state-changed.\(getuid())")
 let sessionAgentArgument = "--session-agent"
 let loginAgentArgument = "--login-agent"
-let agentProtocolVersion = 8
+let agentProtocolVersion = 9
 let appBundleBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap(Int.init)
 
 enum Mode: String, Codable, CaseIterable {
@@ -24,7 +24,7 @@ enum Mode: String, Codable, CaseIterable {
     }
 }
 enum Phase: String, Codable { case stable, entering, restoring, recoveryRequired = "recovery_required" }
-enum Origin { case app, shortcut, login, sessionActivation, device }
+enum Origin { case app, login, sessionActivation, device }
 
 struct KLFailure: LocalizedError {
     let message: String
@@ -73,6 +73,7 @@ let homeBindings: [String: String] = [
 struct Options: Codable, Equatable {
     var homeEnd = true
     var automatic = false
+    // Retained for recovery journals shared with older builds.
     var shortcut = false
     var airPods = false
     var awdl = false
@@ -82,7 +83,6 @@ struct Options: Codable, Equatable {
     var presetA: KeyboardPreset? = nil
     var slotALayout: ModifierPermutation? = nil
     var keyboardOrder: ExternalKeyboardOrder { externalKeyboardOrder ?? .pc }
-    var needsAgent: Bool { automatic || shortcut || slackHomeEnd == true }
 
     func preset(for mode: Mode) -> KeyboardPreset {
         if mode == .presetA { return presetA ?? KeyboardPreset() }
@@ -234,6 +234,7 @@ enum SlackHomeEndStatus: String, Codable {
 
 struct AgentReport: Codable {
     var pid: Int32 = getpid()
+    // Retained so older builds can read the worker report.
     var registered = false
     var message = "Starting"
     var watcher = false
@@ -309,46 +310,6 @@ struct Keyboard: Codable, Equatable {
     }
     var hasKnownWindowsModifiers: Bool {
         [modifierMap, pcWindowsModifierMap, legacyModifierMap].contains { matchesModifiers(map, expected: $0) }
-    }
-}
-
-enum GameShortcutChord: CaseIterable {
-    case controlOption, commandOption, commandControl
-
-    private var keys: Set<PresetKey> {
-        switch self {
-        case .controlOption: return [.control, .option]
-        case .commandOption: return [.command, .option]
-        case .commandControl: return [.command, .control]
-        }
-    }
-
-    static func detect(in keyboards: [Keyboard], preset: KeyboardPreset? = nil) -> Self? {
-        var common: Self?
-        for keyboard in keyboards {
-            let physicalG: UInt64 = 0x70000000A
-            guard (keyboard.map[String(physicalG)] ?? physicalG) == physicalG else { return nil }
-
-            // Adaptive GL uses the middle physical modifier on the left of a PC
-            // keyboard, and right Alt on its right side. Fixed layouts always
-            // use the physical Option/Alt keys on both sides.
-            var partners = PresetKey.option.usages
-            if let preset, keyboard.glOrder(for: preset) == .pc {
-                partners[0] = PresetKey.command.usages[0]
-            }
-            func commonOutput(for sources: [UInt64]) -> PresetKey? {
-                let outputs = sources.map { keyboard.map[String($0)] ?? $0 }
-                return [PresetKey.control, .option, .command].first { key in
-                    outputs.allSatisfy { key.usages.contains($0) }
-                }
-            }
-            guard let first = commonOutput(for: PresetKey.control.usages),
-                  let second = commonOutput(for: partners),
-                  let chord = allCases.first(where: { $0.keys == [first, second] }),
-                  common == nil || common == chord else { return nil }
-            common = chord
-        }
-        return common
     }
 }
 
@@ -501,6 +462,7 @@ struct Journal: Codable, Equatable {
     var revision: UInt64 = 0
     var mode: Mode = .off
     var phase: Phase = .stable
+    // Retained for recovery journals shared with older builds.
     var returnMode: Mode = .off
     var options = Options()
     var activeOptions = Options(homeEnd: false)
@@ -525,7 +487,7 @@ struct Journal: Codable, Equatable {
         phase == .stable && mode.isPreset && activeOptions.preset(for: mode).homeEnd && options.slackHomeEnd == true
     }
     var wantsKeyboardReconnect: Bool { mode.isPreset && activeOptions.preset(for: mode).hasKeyboardMappings }
-    var needsKeyboardAgent: Bool { options.automatic || options.shortcut || wantsLiveHomeEnd || wantsKeyboardReconnect }
+    var needsKeyboardAgent: Bool { options.automatic || wantsLiveHomeEnd || wantsKeyboardReconnect }
     mutating func note(_ text: String) { if !notes.contains(text) { notes.append(text) } }
 
     func validate(installation expected: String) throws {

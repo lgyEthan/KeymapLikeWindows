@@ -73,19 +73,6 @@ The optional **Keep selected AirPods output active** setting helps keep your Air
 
 When you’re done, choose a saved layout (**A** or **B**) or click **Return to original**. The app restores the settings that Game changed and reopens Magnet if it was running before the match.
 
-### Game shortcut
-
-Turn on **Physical Ctrl + Option + G shortcut** under **Settings → Preferences → Background helper**, then click **Save**. The table shows the left-hand keys to press, using the labels printed on each keyboard.
-
-| Keyboard | With the initial Preset-GL | In Game with the standard key layout |
-| --- | --- | --- |
-| Mac | **Ctrl + Option + G** | **Ctrl + Option + G** |
-| PC set to Ctrl · Win · Alt | **Ctrl + Win + G** | **Ctrl + Alt + G** |
-
-On the right side of a PC keyboard, use **right Ctrl + right Alt + G** with the initial Preset-GL. If you picked one of the six fixed layouts, use **Ctrl + Option + G** on a Mac keyboard or **Ctrl + Alt + G** on a PC keyboard. The app registers the combination those keys send to macOS. If your connected keyboards need different combinations, use the app to switch modes. Check shortcut status under **Settings → Details**.
-
-If you use **Disable AWDL**, switch modes in the app so macOS can ask for admin approval.
-
 ## Reconnect keyboards and reapply at login
 
 Once you’ve applied a layout, you can close the main window. During the current login session, the keyboard helper applies the active preset to newly connected keyboards and keeps Live Home / End working when enabled.

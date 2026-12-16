@@ -105,7 +105,7 @@ struct AppNotice {
 
     func refresh(preservingNotice: Bool = false) {
         if working { refreshPending = true; return }
-        execute({ try $0.preferLiveHomeEnd() }, clearNotice: !preservingNotice)
+        execute({ try $0.migrateSavedSettings() }, clearNotice: !preservingNotice)
     }
 
     private var windowsHomeEndActive: Bool {
@@ -135,7 +135,7 @@ struct AppNotice {
         verifiedModeChange = nil
         execute({
             let applied = try operation($0).mode
-            try $0.preferLiveHomeEnd()
+            try $0.migrateSavedSettings()
             return applied
         }) { [weak self] result in
             guard let self else { return }
@@ -181,7 +181,7 @@ struct AppNotice {
         guard let displayedMode = snapshot?.journal.mode else { return }
         execute({
             _ = try $0.setHomeEnd(enabled, expectedMode: displayedMode)
-            if enabled { try $0.preferLiveHomeEnd() }
+            if enabled { try $0.migrateSavedSettings() }
         }) { [weak self] result in
             guard let self, case .success = result, let state = self.snapshot?.journal,
                   state.mode.isPreset, state.options.slackHomeEnd != true else { return }
@@ -341,13 +341,18 @@ struct AppNotice {
         agentNeedsAttention = false
         slackHomeEndStatus = nil
 
-        guard snapshot?.journal.needsKeyboardAgent == true else {
+        // Retire an older worker even if the user's only background feature
+        // was the Game shortcut. The replacement exits when no service is needed.
+        guard let journal = snapshot?.journal,
+              journal.needsKeyboardAgent || AgentReport.running(in: paths)?.needsReplacement(
+                  protocolVersion: agentProtocolVersion, bundleBuild: appBundleBuild, startedAtLogin: false
+              ) == true else {
             attemptedSessionAgent = false
             agentMessage = "Off"
             return
         }
         if let report = AgentReport.current(in: paths) {
-            if let state = snapshot?.journal, state.phase == .stable && state.wantsKeyboardReconnect {
+            if journal.phase == .stable && journal.wantsKeyboardReconnect {
                 agentNeedsAttention = report.lastError != nil || !report.watcher
             }
             let origin = report.startedAtLogin ? "Started at login" : "Running in this session"
@@ -938,7 +943,6 @@ struct SettingsView: View {
             .onAppear { model.refreshTerminalHomeEnd() }
             Section("Background helper") {
                 Toggle("Reapply at login", isOn: $draft.automatic)
-                Toggle("Physical Ctrl + Option + G shortcut", isOn: $draft.shortcut)
                 if model.approvalNeeded {
                     Button("Allow in System Settings…") { model.openLoginSettings() }
                 } else if draft.automatic {

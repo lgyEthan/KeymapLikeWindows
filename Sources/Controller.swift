@@ -10,7 +10,6 @@ extension Options {
             if draft[keyPath: path] != baseline[keyPath: path] { result[keyPath: path] = draft[keyPath: path] }
         }
         apply(\.automatic)
-        apply(\.shortcut)
         apply(\.airPods)
         apply(\.awdl)
         apply(\.slackHomeEnd)
@@ -58,11 +57,11 @@ final class Controller: @unchecked Sendable {
     }
     func state(create: Bool = false) throws -> Journal { try store.withLock { try store.load(create: create) } }
 
-    func select(_ target: Mode, origin: Origin = .app) throws -> Journal {
+    func select(_ target: Mode) throws -> Journal {
         defer { changed() }
         return try store.withLock {
-            var s = try store.load(create: origin == .app)
-            return try switchLocked(&s, to: target, origin: origin, force: origin == .app)
+            var s = try store.load(create: true)
+            return try switchLocked(&s, to: target, origin: .app, force: true)
         }
     }
 
@@ -84,7 +83,6 @@ final class Controller: @unchecked Sendable {
 
             if layout == .unassigned && (state.mode != slot || !preset.isConfigured) {
                 if state.mode == slot { _ = try switchLocked(&state, to: .off, origin: .app, force: false) }
-                if !preset.isConfigured && state.returnMode == slot { state.returnMode = .off }
                 state.options = options
                 try store.save(&state)
                 return state
@@ -93,16 +91,6 @@ final class Controller: @unchecked Sendable {
         }
     }
 
-    func toggleFromShortcut(expectedRevision: UInt64? = nil) throws -> Journal {
-        defer { changed() }
-        return try store.withLock {
-            var s = try store.load()
-            // A key may be held across a manual mode change or a queued device refresh.
-            if let expectedRevision, s.revision != expectedRevision { return s }
-            guard s.options.shortcut, s.phase == .stable else { throw KLFailure("Shortcut is disabled or restoration is required. Open the app.") }
-            return try switchLocked(&s, to: s.mode == .game ? s.returnMode : .game, origin: .shortcut, force: false)
-        }
-    }
     func updateOptions(_ options: Options, editedFrom baseline: Options? = nil, applyGame: Bool = false) throws -> Journal {
         defer { changed() }
         return try store.withLock {
@@ -110,9 +98,8 @@ final class Controller: @unchecked Sendable {
             let previous = s.options
             let updated = baseline.map { previous.applyingPreferences(options, editedFrom: $0) } ?? options
             let clearedB = previous.preset(for: .presetA).isConfigured && !updated.preset(for: .presetA).isConfigured
-            if clearedB && s.phase == .stable {
-                if s.mode == .presetA { _ = try switchLocked(&s, to: .off, origin: .app, force: false) }
-                if s.returnMode == .presetA { s.returnMode = .off }
+            if clearedB && s.phase == .stable && s.mode == .presetA {
+                _ = try switchLocked(&s, to: .off, origin: .app, force: false)
             }
             if s.options != updated {
                 if s.phase == .stable && s.mode.isPreset && s.activeOptions.preset(for: s.mode).homeEnd &&
@@ -142,9 +129,6 @@ final class Controller: @unchecked Sendable {
                     throw error
                 }
             }
-            // Changing the login/shortcut choice never changes key mappings.
-            // A mode's actual option set is recorded separately until the
-            // user selects that mode again, preventing hidden changes.
             return s
         }
     }
@@ -170,11 +154,16 @@ final class Controller: @unchecked Sendable {
 
     // Older releases used the Cocoa file whenever the live preference was
     // absent. Keep explicit opt-outs and migrate only an active line-edge setting.
-    func preferLiveHomeEnd() throws {
+    func migrateSavedSettings() throws {
         var changedSetting = false
         defer { if changedSetting { changed() } }
         try store.withLock {
             var state = try store.load(create: true)
+            if state.options.shortcut || state.activeOptions.shortcut || state.returnMode != .off {
+                // Let an older worker release the registration as soon as the journal changes.
+                try store.save(&state)
+                changedSetting = true
+            }
             guard state.phase == .stable, state.mode.isPreset,
                   state.activeOptions.preset(for: state.mode).homeEnd,
                   state.options.slackHomeEnd == nil else { return }
@@ -297,9 +286,8 @@ final class Controller: @unchecked Sendable {
         defer { changed() }
         return try store.withLock {
             var s = try store.load(create: false)
-            // Block queued hotkeys and login reapplication atomically with
-            // restoration. A concurrent helper cannot enter Game afterward.
-            s.options.automatic = false; s.options.shortcut = false; s.options.slackHomeEnd = false
+            // Stop login reapplication before restoring the saved settings.
+            s.options.automatic = false; s.options.slackHomeEnd = false
             try store.save(&s)
             return try switchLocked(&s, to: .off, origin: .app, force: false)
         }
@@ -392,22 +380,20 @@ final class Controller: @unchecked Sendable {
             return s
         }
         try preflight(target, checksModifiers: (assignedOptions ?? s.options).preset(for: target).hasModifierAssignments)
-        // Do not partially switch via the hotkey when an explicitly
-        // administrator-authorized setting needs another authorization.
+        // Background recovery cannot prompt for authorization to restore AWDL.
         if origin != .app, let owned = s.awdl {
             if try backend.awdl() != owned.before { throw KLFailure("Open Keymap Like Windows to authorize restoring AWDL. The current mode was kept.") }
         }
-        let previous: Mode = s.mode == .game ? s.returnMode : s.mode
         if s.mode != .off || s.ownsSettings || s.phase != .stable { try restoreAll(&s, origin: origin) }
         if target == .off { return s }
-        s.mode = target; s.phase = .entering; s.returnMode = target == .game ? previous : .off
+        s.mode = target; s.phase = .entering
         s.notes = []; s.error = nil; s.activeOptions = assignedOptions ?? s.options
         try store.save(&s)
         let previousOptions = s.options
         do {
             switch target {
             case .windows, .presetA: try enterWindows(&s)
-            case .game: try enterGame(&s, origin: origin)
+            case .game: try enterGame(&s)
             case .off: break
             }
             if let assignedOptions { s.options = assignedOptions }
@@ -509,7 +495,7 @@ final class Controller: @unchecked Sendable {
         try backend.writePreferences(records.map { PrefUpdate(key: $0.key, expected: $0.before, value: $0.after) })
         try backend.refresh(domain)
     }
-    private func enterGame(_ s: inout Journal, origin: Origin) throws {
+    private func enterGame(_ s: inout Journal) throws {
         let magnet: String?
         do { magnet = try backend.magnet() } catch { magnet = nil; s.note("Magnet was left unchanged: \(error.localizedDescription)") }
         let dock = gamePlan(.dock, journal: &s), airDrop = gamePlan(.airDrop, journal: &s)
@@ -522,11 +508,7 @@ final class Controller: @unchecked Sendable {
         }
 
         if s.activeOptions.awdl {
-            if origin != .app {
-                s.activeOptions.awdl = false
-                s.note("Optional AWDL requires the app's administrator dialogue and was not changed by the shortcut.")
-            }
-            else if let value = try backend.awdl() {
+            if let value = try backend.awdl() {
                 if value {
                     s.awdl = AWDLOwner(before: true, after: false); try store.save(&s)
                     do { try backend.setAWDL(false, authorized: true) }
@@ -678,7 +660,7 @@ final class Controller: @unchecked Sendable {
             s.phase = .recoveryRequired; s.error = faults.joined(separator: "\n"); try store.save(&s)
             throw KLFailure("Restoration incomplete. Choose Original to retry using the saved recovery data.\n\(s.error ?? "")")
         }
-        s.mode = .off; s.phase = .stable; s.returnMode = .off; s.observed = []; s.activeOptions = Options(homeEnd: false); s.gameBoot = nil; s.error = nil
+        s.mode = .off; s.phase = .stable; s.observed = []; s.activeOptions = Options(homeEnd: false); s.gameBoot = nil; s.error = nil
         try store.save(&s)
     }
 
