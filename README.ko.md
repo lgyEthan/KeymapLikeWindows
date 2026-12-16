@@ -25,8 +25,10 @@
 ## 빠른 시작
 
 1. 최신 릴리스의 **Assets**에서 `.dmg`를 받아 엽니다. [최신 릴리스](https://github.com/lgyEthan/KeymapLikeWindows/releases/latest)
-2. **Keymap Like Windows**를 **응용 프로그램(Applications)** 폴더로 옮기고 거기서 앱을 엽니다.
+2. **Install Keymap Like Windows.pkg**를 실행한 뒤 개인 응용 프로그램 폴더(`~/Applications`)에서 앱을 엽니다.
 3. **A**를 눌러 **Preset-GL**을 적용합니다. 이제 Mac 앱에서도 물리 Ctrl 키를 눌러 Ctrl+C와 Ctrl+V를 쓸 수 있습니다.
+
+업데이트할 때도 같은 설치 파일을 사용합니다. 여러 계정에서 앱을 쓰려면 DMG의 **For All Users** 폴더에 있는 설치 파일을 사용합니다. `/Applications`에 설치되며 관리자 승인이 필요합니다. 이미 그 위치에 설치했다면 전체 사용자용으로 업데이트하거나, 관리자에게 기존 앱을 제거해 달라고 한 뒤 개인용으로 설치하세요.
 
 ## 키 배치 고르기
 

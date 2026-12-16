@@ -25,8 +25,10 @@
 ## Quick start
 
 1. Download and open the `.dmg` from **Assets**. [Latest release](https://github.com/lgyEthan/KeymapLikeWindows/releases/latest)
-2. Drag **Keymap Like Windows** into **Applications** and open it there.
+2. Run **Install Keymap Like Windows.pkg**, then open the app from your personal Applications folder (`~/Applications`).
 3. Click **A** to apply **Preset-GL**. The physical Ctrl key now sends Command, so Ctrl+C and Ctrl+V work in Mac apps.
+
+Use the same installer for updates. For a shared Mac, the **For All Users** folder in the DMG contains an installer that writes to `/Applications` and requires administrator approval. If an earlier copy is already there, use that installer to update it in place, or have an administrator remove the old copy before switching to a personal install.
 
 ## Choose a keyboard layout
 

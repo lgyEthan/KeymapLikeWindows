@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>@TITLE@</title>
+    <options customize="never" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="@PERSONAL@" enable_localSystem="@SYSTEM@"/>
+    <installation-check script="checkInstallLocation()"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="13.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <script><![CDATA[
+        function checkInstallLocation() {
+            if (@PERSONAL@ && system.files.fileExistsAtPath("/Applications/KeymapLikeWindows.app")) {
+                my.result.type = "Fatal";
+                my.result.message = "Keymap Like Windows is already in /Applications. Ask an administrator to remove that copy before installing for your account. To update it in place, use the installer in For All Users.";
+                return false;
+            }
+            var home = system.env.HOME;
+            if (@SYSTEM@ && home && system.files.fileExistsAtPath(home + "/Applications/KeymapLikeWindows.app")) {
+                my.result.type = "Fatal";
+                my.result.message = "Keymap Like Windows is already in your personal Applications folder. Use the personal installer to update it. To change locations, restore your settings and remove the personal copy first.";
+                return false;
+            }
+            return true;
+        }
+    ]]></script>
+    <choices-outline>
+        <line choice="app"/>
+    </choices-outline>
+    <choice id="app" visible="false">
+        <pkg-ref id="com.giyeoklee.keymaplikewindows.pkg"/>
+    </choice>
+    <pkg-ref id="com.giyeoklee.keymaplikewindows.pkg" version="@VERSION@">KeymapLikeWindows.pkg</pkg-ref>
+    <pkg-ref id="com.giyeoklee.keymaplikewindows.pkg">
+        <must-close>
+            <app id="com.giyeoklee.keymaplikewindows"/>
+        </must-close>
+    </pkg-ref>
+</installer-gui-script>
