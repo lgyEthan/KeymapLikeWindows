@@ -33,9 +33,10 @@ PLIST
     --component-plist "$WORK/components.plist" --identifier com.giyeoklee.keymaplikewindows.pkg \
     --version "$version" "$WORK/KeymapLikeWindows.pkg"
 
-signature=()
+# Bash 3.2 on macOS treats an empty array as unset under nounset.
+productbuild=(/usr/bin/productbuild)
 if [[ -n "${INSTALLER_IDENTITY:-}" ]]; then
-    signature=(--sign "$INSTALLER_IDENTITY" --timestamp)
+    productbuild+=(--sign "$INSTALLER_IDENTITY" --timestamp)
 fi
 
 make_installer() {
@@ -43,8 +44,9 @@ make_installer() {
     /usr/bin/sed -e "s/@TITLE@/$title/g" -e "s/@VERSION@/$version/g" \
         -e "s/@PERSONAL@/$personal/g" -e "s/@SYSTEM@/$system/g" \
         "$ROOT/Resources/InstallerDistribution.xml" > "$WORK/Distribution.xml"
-    /usr/bin/productbuild "${signature[@]}" --distribution "$WORK/Distribution.xml" \
+    "${productbuild[@]}" --distribution "$WORK/Distribution.xml" \
         --package-path "$WORK" "$destination"
+    [[ -s "$destination" ]]
 }
 
 /bin/mkdir -p "$output/For All Users"

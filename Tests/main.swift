@@ -349,13 +349,13 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         _ = try f.controller.select(.windows)
         let maps = f.backend.devices
         try expect(try f.controller.binding.matches(), "fallback is applied")
-        try f.options { $0.slackHomeEnd = true }
+        try f.options { $0.liveHomeEnd = true }
         try expect(try f.controller.binding.snapshot() == f.originalBinding, "live mode restores the Cocoa file")
         try expect(f.backend.devices == maps, "the HID map does not need to cycle")
         _ = try f.controller.setHomeEnd(false)
         _ = try f.controller.setHomeEnd(true)
         try expect(try f.controller.binding.snapshot() == f.originalBinding, "live settings stay out of the Cocoa file")
-        try f.options { $0.slackHomeEnd = false }
+        try f.options { $0.liveHomeEnd = false }
         try expect(try f.controller.binding.matches(), "Cocoa fallback returned")
         _ = try f.controller.select(.off); try f.original()
     }),
@@ -373,7 +373,7 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         try f.original()
     }),
     ("a saved AppKit-only choice remains in place when opening the app", { f in
-        try f.options { $0.slackHomeEnd = false; $0.presetA = KeyboardPreset(homeEnd: true) }
+        try f.options { $0.liveHomeEnd = false; $0.presetA = KeyboardPreset(homeEnd: true) }
         let state = try f.controller.select(.presetA)
         try f.controller.migrateSavedSettings()
         try expect(try f.controller.state().revision == state.revision, "explicit fallback is left alone")
@@ -515,47 +515,134 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         _ = try f.controller.select(.off)
         try expect(f.backend.devices == baseline, "the exact previous Option maps are restored")
     }),
-    ("Slack Home and End send native line or document motions with Shift preserved", { _ in
+    ("Live Home and End send native line or document motions with Shift preserved", { _ in
         for (source, line, document) in [(kVK_Home, kVK_LeftArrow, kVK_UpArrow), (kVK_End, kVK_RightArrow, kVK_DownArrow)] {
             let code = CGKeyCode(source)
             for input in [CGEventFlags(), [.maskShift], [.maskSecondaryFn]] {
-                let output = SlackHomeEndKey.replacement(for: code, flags: input)
+                let output = LiveHomeEndKey.replacement(for: code, flags: input)
                 try expect(output?.code == CGKeyCode(line) && output?.flags.contains(.maskCommand) == true, "line motion")
                 try expect(output?.flags.contains(.maskShift) == input.contains(.maskShift), "optional selection")
             }
-            let selection = SlackHomeEndKey.replacement(for: code, flags: [.maskCommand, .maskShift])
+            let selection = LiveHomeEndKey.replacement(for: code, flags: [.maskCommand, .maskShift])
             try expect(selection?.code == CGKeyCode(document) && selection?.flags.contains(.maskShift) == true, "document selection")
-            try expect(SlackHomeEndKey.replacement(for: code, flags: [.maskControl])?.code == CGKeyCode(document), "logical Control moves across the document")
-            try expect(SlackHomeEndKey.replacement(for: code, flags: [.maskAlternate]) == nil, "leave Option combinations alone")
+            try expect(LiveHomeEndKey.replacement(for: code, flags: [.maskControl])?.code == CGKeyCode(document), "logical Control moves across the document")
+            try expect(LiveHomeEndKey.replacement(for: code, flags: [.maskAlternate]) == nil, "leave Option combinations alone")
         }
-        try expect(SlackHomeEndKey.replacement(for: CGKeyCode(kVK_ANSI_A), flags: []) == nil, "other keys are untouched")
+        try expect(LiveHomeEndKey.replacement(for: CGKeyCode(kVK_ANSI_A), flags: []) == nil, "other keys are untouched")
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Home), keyDown: true) else {
             throw KLFailure("Could not create a local keyboard event.")
         }
-        SlackHomeEndKey.replacement(for: CGKeyCode(kVK_Home), flags: [])?.apply(to: event)
+        LiveHomeEndKey.replacement(for: CGKeyCode(kVK_Home), flags: [])?.apply(to: event)
         try expect(event.getIntegerValueField(.keyboardEventKeycode) == kVK_LeftArrow && event.flags.contains(.maskCommand), "forward the native Command+Left event")
     }),
-    ("Live Home/End excludes terminal apps and secure text fields", { _ in
-        for application in ["com.googlecode.iterm2", "com.apple.Terminal", "com.mitchellh.ghostty",
-                            "dev.unknown.terminal", "com.microsoft.VSCode", nil] as [String?] {
-            try expect(!LiveHomeEndScope.supportsApplication(application), "no input tap on an unsupported app")
+    ("Live Home/End uses editor capabilities across previously known and unknown apps", { _ in
+        let examples = ["com.google.antigravity", "com.tinyspeck.slackmacgap", "notion.id", "com.apple.finder",
+                        "com.apple.TextEdit", "com.microsoft.VSCode", "com.giyeoklee.keymaplikewindows.test-keys",
+                        "new.editor.\(UUID().uuidString)"]
+        for id in examples {
+            try expect(LiveHomeEndScope.includes(id, excluding: []), "no hard-coded allowlist for \(id)")
+            try expect(!LiveHomeEndScope.includes(id, excluding: [id.lowercased()]), "user may opt out of \(id)")
         }
-        try expect(LiveHomeEndScope.supportsApplication("com.apple.finder"), "Finder rename is supported")
-        try expect(LiveHomeEndScope.supportsApplication("com.tinyspeck.slackmacgap"), "Slack composition is supported")
-        try expect(LiveHomeEndScope.supportsApplication("notion.id"), "Notion composition is supported")
-        try expect(!LiveHomeEndScope.supportsFocus(role: "AXTextField", subrole: "AXSecureTextField") { true },
-                   "secure field remains untouched even in a supported app")
-        try expect(!LiveHomeEndScope.supportsFocus(role: "AXSecureTextField", subrole: nil) { true },
-                   "a secure role remains untouched")
-        try expect(LiveHomeEndScope.supportsFocus(role: "AXTextArea", subrole: nil) { false }, "ordinary editor is supported")
-        try expect(!LiveHomeEndScope.supportsFocus(role: "AXWebArea", subrole: nil) { false }, "read-only web area is skipped")
-        for arrow in [kVK_LeftArrow, kVK_RightArrow] {
-            let flagsToTest: [CGEventFlags] = [[], .maskSecondaryFn, [.maskSecondaryFn, .maskNumericPad]]
+        try expect(!LiveHomeEndScope.includes(nil, excluding: []), "unknown process identity")
+        for role in ["AXTextField", "AXTextArea", "AXGroup", "AXWebArea", "AXComboBox"] {
+            try expect(LiveHomeEndScope.supportsFocus(role: role, editable: nil, valueSettable: true) { true },
+                       "editable \(role)")
+            try expect(LiveHomeEndScope.supportsFocus(role: role, editable: true, valueSettable: false) { true },
+                       "explicit editable marker")
+            try expect(!LiveHomeEndScope.supportsFocus(role: role, editable: false, valueSettable: true) { true },
+                       "negative marker always wins")
+            try expect(!LiveHomeEndScope.supportsFocus(role: role, editable: nil, valueSettable: false) { true },
+                       "selection alone is insufficient")
+        }
+        try expect(!LiveHomeEndScope.supportsFocus(role: "AXGroup", editable: true, valueSettable: true) { false },
+                   "custom widgets need a text selection")
+        for role in ["AXStaticText", "AXSecureTextField", "AXButton", "AXSlider", "AXMenu", "AXUnknown"] {
+            try expect(!LiveHomeEndScope.supportsFocus(role: role, editable: true, valueSettable: true) { true }, "non-editor \(role)")
+        }
+    }),
+    ("Live Home/End bypasses terminal controls, secure contexts and all ordinary arrow keys", { _ in
+        for marker in ["AXSecureTextField", "AXPasswordField", "AXTerminal", "xterm-helper-textarea",
+                       "TerminalInput", "terminal-wrapper", "xterm-screen", "secure text field", "터미널", "passphrase"] {
+            try expect(LiveHomeEndScope.protectedContext(["AXGroup", marker]), "ignore protected container \(marker)")
+        }
+        try expect(!LiveHomeEndScope.protectedContext(["AXTextArea", "text entry area", "ProseMirror"]), "ordinary rich editor")
+        for arrow in [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow] {
+            let flagsToTest: [CGEventFlags] = [[], .maskSecondaryFn, [.maskSecondaryFn, .maskNumericPad], .maskShift, .maskCommand]
             for flags in flagsToTest {
-                try expect(SlackHomeEndKey.replacement(for: CGKeyCode(arrow), flags: flags) == nil,
+                try expect(LiveHomeEndKey.replacement(for: CGKeyCode(arrow), flags: flags) == nil,
                            "arrow keycodes stay untouched even when macOS supplies function flags")
             }
         }
+    }),
+    ("Deep rich editors do not need a window root to qualify and a local terminal still wins", { _ in
+        var inspected = 0
+        let accepted = LiveHomeEndScope.safeContext(startingAt: 0) { depth, focused in
+            inspected += 1
+            guard focused == (depth == 0) else { return nil }
+            return (depth + 1, depth == 80)
+        }
+        try expect(accepted && inspected > 1 && inspected < 20, "nested editor with many anonymous groups")
+        for blocked in 0...5 {
+            let terminal = LiveHomeEndScope.safeContext(startingAt: 0) { depth, _ in
+                if LiveHomeEndScope.protectedContext([depth == blocked ? "xterm" : "AXGroup"]) { return nil }
+                return (depth + 1, false)
+            }
+            try expect(!terminal, "terminal marker on container")
+        }
+        try expect(!LiveHomeEndScope.safeContext(startingAt: 0) { _, _ in nil }, "interrupted request")
+        try expect(!LiveHomeEndScope.safeContext(startingAt: 0) { _, _ in (nil, false) }, "missing context")
+        try expect(LiveHomeEndScope.safeContext(startingAt: 0) { _, _ in (nil, true) }, "root reached")
+    }),
+    ("Live Home/End rechecks focus, secure input and held keys", { _ in
+        var seq = LiveKeySequence<Int>()
+        let code = CGKeyCode(kVK_Home)
+        var editor: Int? = 1
+        var checks = 0
+        func send(up: Bool = false, repeated: Bool = false, secure: Bool = false) -> LiveHomeEndKey? {
+            seq.translate(code: code, flags: [], up: up, repeated: repeated, secure: secure) {
+                checks += 1
+                return editor
+            }
+        }
+        try expect(send(secure: true) == nil && checks == 0, "secure input never queries a control")
+        let first = send()
+        try expect(first != nil && send(repeated: true) == first && send(up: true) == first, "balanced press")
+        try expect(send(up: true) == nil && send(repeated: true) == nil, "no stale event after release")
+        _ = send()
+        editor = 2
+        try expect(send(repeated: true) == nil && send(up: true) == nil, "same app, new field")
+        _ = send()
+        editor = nil
+        try expect(send(up: true) == nil && send() == nil, "unreadable focus or terminal")
+        editor = 1
+        try expect(send(repeated: true) == nil, "do not start in the middle of a press")
+        _ = send()
+        try expect(send(repeated: true, secure: true) == nil && send(up: true) == nil, "secure input cancels the press")
+        _ = send()
+        seq.cancel()
+        try expect(send(up: true) == nil, "detach cancels the press")
+    }),
+    ("Live Home/End reads previous preferences and worker reports without resetting opt-outs", { f in
+        let old = Data(#"{"homeEnd":true,"automatic":false,"shortcut":false,"airPods":false,"awdl":false,"slackHomeEnd":false}"#.utf8)
+        let saved = try JSONDecoder().decode(Options.self, from: old)
+        try expect(saved.liveHomeEnd == false && saved.excludedHomeEndApps == nil, "previous options")
+        let legacy = Data(#"{"pid":2,"registered":false,"message":"ready","watcher":true,"updated":1,"slackHomeEnd":"active","protocolVersion":9,"bundleBuild":121,"startedAtLogin":true}"#.utf8)
+        let report = try JSONDecoder().decode(AgentReport.self, from: legacy)
+        try expect(report.liveHomeEnd == .active && report.needsReplacement(protocolVersion: agentProtocolVersion,
+                   bundleBuild: 122, startedAtLogin: true), "upgrade an active older worker")
+        try f.controller.migrateSavedSettings()
+        let initial = try f.controller.select(.windows)
+        try expect(initial.wantsLiveHomeEnd && initial.binding == nil, "Live from first activation")
+        try f.options { $0.excludedHomeEndApps = ["one.app":"One"] }
+        var draft = initial.options
+        draft.excludedHomeEndApps = ["two.app":"Two"]
+        let merged = try f.controller.updateOptions(draft, editedFrom: initial.options)
+        try expect(merged.options.excludedHomeEndApps == ["one.app":"One", "two.app":"Two"], "merge concurrent exclusions")
+        let restored = try f.controller.state()
+        try expect(restored.options == merged.options && restored.wantsLiveHomeEnd, "persisted without a preset cycle")
+        draft.excludedHomeEndApps = nil
+        _ = try f.controller.updateOptions(draft, editedFrom: merged.options)
+        try expect(try f.controller.state().options.excludedHomeEndApps == nil, "remove exclusions")
     }),
     ("installing and removing zsh Home and End preserves user startup content and metadata", { f in
         let terminal = TerminalHomeEnd(paths: f.paths, home: f.temp)
@@ -1291,7 +1378,7 @@ let cases: [(String, (Fixture) throws -> Void)] = [
         _ = try f.controller.select(.off); try f.original()
     }),
     ("prepare removal restores settings and disables login reapplication", { f in
-        try f.options { $0.automatic = true; $0.slackHomeEnd = true; $0.homeEnd = true }
+        try f.options { $0.automatic = true; $0.liveHomeEnd = true; $0.homeEnd = true }
         _ = try f.controller.select(.windows); _ = try f.controller.restoreForRemoval(); try f.original()
         try expect(try !f.controller.state().needsKeyboardAgent, "agent options disabled")
         let count = f.backend.calls.count

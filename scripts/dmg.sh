@@ -47,6 +47,8 @@ case "${1:-}" in
         output="${3:?DMG path required}"
         build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")"
         /bin/bash "$(dirname "$0")/pkg.sh" "$app" "$WORK/payload"
+        [[ -s "$WORK/payload/Install Keymap Like Windows.pkg" ]]
+        [[ -s "$WORK/payload/For All Users/Install Keymap Like Windows for All Users.pkg" ]]
         /usr/bin/hdiutil create -srcfolder "$WORK/payload" -volname "Keymap Like Windows $build" \
             -fs HFS+ -format UDZO "$output"
         ;;

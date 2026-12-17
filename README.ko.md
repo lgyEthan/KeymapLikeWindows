@@ -55,7 +55,10 @@ PC 키보드와 Mac 배열 외장 키보드를 함께 쓴다면 같은 화면의
 ## Home과 End
 
 1. **A** 또는 **B**를 고르고 **Home / End to line edges**를 켭니다. **Home**은 줄 처음으로, **End**는 줄 끝으로 이동합니다. **Shift**를 같이 누르면 그 위치까지 선택합니다.
-2. Finder, TextEdit, Slack, Notion의 편집 영역에서는 **Live Home / End**를 씁니다. **Enable Live…**가 보이면 누르고, macOS가 요청하면 **손쉬운 사용** 또는 **입력 모니터링**을 허용합니다.
+2. **Live Home / End**는 앱을 바꿔도 편집 가능한 입력창을 자동으로 찾습니다. **Enable Live…**가 보이면 누르고, macOS가 요청하면 **손쉬운 사용** 또는 **입력 모니터링**을 허용합니다.
+3. 특정 앱에서 기존 단축키를 유지하려면 **Settings → Preferences → Live Home / End → Excluded apps**에서 **Exclude App…**으로 앱을 추가하고 **Save**를 누릅니다.
+
+MacBook에서는 **Fn+←**와 **Fn+→**가 Home과 End입니다. Live는 현재 편집기의 Command+방향키 단축키를 사용합니다. 일반 방향키, 암호 입력란, 터미널로 인식한 영역, 편집 여부를 확인할 수 없는 영역에서는 원래 키를 유지합니다. 일부 편집기는 macOS에 편집 가능 여부를 알리지 않아 자동 인식이 어려울 수 있습니다.
 
 **Test Keys…**를 열면 누른 키를 Mac이 어떻게 받는지 볼 수 있습니다. **Settings → Details**에서는 적용된 키 배치와 도우미 상태를 확인할 수 있습니다.
 

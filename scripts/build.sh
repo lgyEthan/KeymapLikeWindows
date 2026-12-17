@@ -21,7 +21,7 @@ for arch in arm64 x86_64; do
     mkdir -p "$STAGE/$arch"
     /usr/bin/xcrun clang -O2 -fobjc-arc -target "$target" -isysroot "$SDK" -c "$ROOT/Sources/Native.m" -o "$STAGE/$arch/Native.o"
     /usr/bin/xcrun swiftc -O -whole-module-optimization -swift-version 5 -target "$target" -sdk "$SDK" -module-cache-path "$STAGE/$arch/module-cache" -Xcc "-fmodules-cache-path=$STAGE/$arch/module-cache" -import-objc-header "$ROOT/Sources/Native.h" \
-        "${SOURCES[@]}" "$ROOT/Sources/App.swift" "$ROOT/Sources/ModifierLayoutPicker.swift" "$ROOT/Sources/KeyTest.swift" "$ROOT/Sources/Agent.swift" "$ROOT/Sources/SlackHomeEnd.swift" \
+        "${SOURCES[@]}" "$ROOT/Sources/App.swift" "$ROOT/Sources/ModifierLayoutPicker.swift" "$ROOT/Sources/KeyTest.swift" "$ROOT/Sources/Agent.swift" "$ROOT/Sources/LiveHomeEnd.swift" \
         "$STAGE/$arch/Native.o" "${FRAMEWORKS[@]}" -framework SwiftUI -framework ApplicationServices -o "$STAGE/$arch/KeymapLikeWindows"
     /usr/bin/xcrun clang -O2 -fobjc-arc -target "$target" -isysroot "$SDK" "$ROOT/Sources/Audio.m" \
         -framework Foundation -framework AVFAudio -framework CoreAudio -framework AudioUnit -o "$STAGE/$arch/KeymapAudio"

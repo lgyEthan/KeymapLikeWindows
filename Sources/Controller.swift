@@ -12,7 +12,13 @@ extension Options {
         apply(\.automatic)
         apply(\.airPods)
         apply(\.awdl)
-        apply(\.slackHomeEnd)
+        apply(\.liveHomeEnd)
+        var exclusions = result.excludedHomeEndApps ?? [:]
+        let old = baseline.excludedHomeEndApps ?? [:], new = draft.excludedHomeEndApps ?? [:]
+        for id in Set(old.keys).union(new.keys) where old[id] != new[id] {
+            exclusions[id] = new[id]
+        }
+        result.excludedHomeEndApps = exclusions.isEmpty ? nil : exclusions
         if draft.keyboardOrder != baseline.keyboardOrder {
             result.externalKeyboardOrder = draft.keyboardOrder
             if result.presetA?.order != nil { result.presetA?.order = draft.keyboardOrder }
@@ -103,8 +109,8 @@ final class Controller: @unchecked Sendable {
             }
             if s.options != updated {
                 if s.phase == .stable && s.mode.isPreset && s.activeOptions.preset(for: s.mode).homeEnd &&
-                    (s.options.slackHomeEnd == true) != (updated.slackHomeEnd == true) {
-                    let useBindings = updated.slackHomeEnd != true
+                    (s.options.liveHomeEnd == true) != (updated.liveHomeEnd == true) {
+                    let useBindings = updated.liveHomeEnd != true
                     let plan = useBindings ? try binding.plan() : nil
                     s.options = updated
                     try updateHomeEndBindings(&s, useBindings: useBindings, plan: plan)
@@ -153,7 +159,7 @@ final class Controller: @unchecked Sendable {
     }
 
     // Older releases used the Cocoa file whenever the live preference was
-    // absent. Keep explicit opt-outs and migrate only an active line-edge setting.
+    // absent. Initialize Live before first activation too, keeping explicit opt-outs.
     func migrateSavedSettings() throws {
         var changedSetting = false
         defer { if changedSetting { changed() } }
@@ -164,11 +170,11 @@ final class Controller: @unchecked Sendable {
                 try store.save(&state)
                 changedSetting = true
             }
-            guard state.phase == .stable, state.mode.isPreset,
-                  state.activeOptions.preset(for: state.mode).homeEnd,
-                  state.options.slackHomeEnd == nil else { return }
-            state.options.slackHomeEnd = true
-            try updateHomeEndBindings(&state, useBindings: false, plan: nil)
+            guard state.phase == .stable, state.options.liveHomeEnd == nil else { return }
+            state.options.liveHomeEnd = true
+            if state.mode.isPreset && state.activeOptions.preset(for: state.mode).homeEnd {
+                try updateHomeEndBindings(&state, useBindings: false, plan: nil)
+            }
             state.notes.removeAll { $0 == "Reopen affected editors to reload saved Home/End bindings." }
             state.phase = .stable
             try store.save(&state)
@@ -270,13 +276,13 @@ final class Controller: @unchecked Sendable {
             if enabled && s.binding != nil { throw KLFailure("A prior Home/End recovery record remains. Restore Original first.") }
             // Validate/snapshot before committing any write or changing the
             // selected option. Invalid user files are left intact.
-            let useBindings = enabled && s.options.slackHomeEnd != true
+            let useBindings = enabled && s.options.liveHomeEnd != true
             let plan = useBindings ? try binding.plan() : nil
             saved.homeEnd = enabled; s.options.setPreset(saved, for: mode)
             try updateHomeEndBindings(&s, useBindings: useBindings, plan: plan)
             var active = s.activeOptions.preset(for: mode)
             active.homeEnd = enabled; s.activeOptions.setPreset(active, for: mode)
-            if s.options.slackHomeEnd != true { s.note("Reopen affected editors to reload saved Home/End bindings.") }
+            if s.options.liveHomeEnd != true { s.note("Reopen affected editors to reload saved Home/End bindings.") }
             s.phase = .stable; s.error = nil
             try store.save(&s)
             return s
@@ -287,7 +293,7 @@ final class Controller: @unchecked Sendable {
         return try store.withLock {
             var s = try store.load(create: false)
             // Stop login reapplication before restoring the saved settings.
-            s.options.automatic = false; s.options.slackHomeEnd = false
+            s.options.automatic = false; s.options.liveHomeEnd = false
             try store.save(&s)
             return try switchLocked(&s, to: .off, origin: .app, force: false)
         }
@@ -413,7 +419,7 @@ final class Controller: @unchecked Sendable {
     private func enterWindows(_ s: inout Journal) throws {
         // All relevant file/device baselines are read before the first write.
         let preset = s.activeOptions.preset(for: s.mode)
-        let useBindings = preset.homeEnd && s.options.slackHomeEnd != true
+        let useBindings = preset.homeEnd && s.options.liveHomeEnd != true
         let home = useBindings ? try binding.plan() : nil
         guard preset.isConfigured else { return }
         if preset.hasKeyboardMappings {
@@ -726,7 +732,7 @@ final class Controller: @unchecked Sendable {
         let driftNote = "A connected keyboard's mapping differs from this preset. Select it again to apply it."
         if drift { s.note(driftNote) }
         else { s.notes.removeAll { $0 == driftNote } }
-        if s.options.slackHomeEnd != true, preset.homeEnd, (try? binding.matches()) != true { s.note("Home/End bindings changed outside the app. Select the preset again to reapply them.") }
+        if s.options.liveHomeEnd != true, preset.homeEnd, (try? binding.matches()) != true { s.note("Home/End bindings changed outside the app. Select the preset again to reapply them.") }
         s.error = nil
         if s != old { try store.save(&s) }
     }
@@ -787,7 +793,7 @@ final class Controller: @unchecked Sendable {
                 } else { feature("Modifier keys", "No app-owned Windows profile selected", s.keyboards.isEmpty ? .inactive : .attention) }
                 if live.isEmpty { alerts.append("No keyboard service was visible for physical verification.") }
             } catch { feature("Modifier keys", "Readback unavailable", .attention) }
-            if s.mode.isPreset && preset.homeEnd && s.options.slackHomeEnd == true {
+            if s.mode.isPreset && preset.homeEnd && s.options.liveHomeEnd == true {
                 feature("Home / End", "Live mode selected", .inactive)
             } else if s.mode.isPreset && preset.homeEnd {
                 let matched = (try? binding.matches()) == true

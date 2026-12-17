@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import ApplicationServices
 import ServiceManagement
+import UniformTypeIdentifiers
 import Darwin
 
 private let testKeysBundle = "KeymapInputTest.app"
@@ -24,7 +25,7 @@ struct AppNotice {
     @Published var approvalNeeded = false
     @Published private(set) var loginStartupNeedsRepair = false
     @Published var agentNeedsAttention = false
-    @Published var slackHomeEndStatus: SlackHomeEndStatus?
+    @Published var liveHomeEndStatus: LiveHomeEndStatus?
     @Published var keyboardResetReview: KeyboardResetReview?
     @Published var keyboardResetNotice: AppNotice?
     @Published var keyboardResetBackup: URL?
@@ -114,7 +115,7 @@ struct AppNotice {
     }
 
     private func showHomeEndReminder() {
-        notice = AppNotice(kind: .information, text: "Reopen AppKit editors using the saved bindings. Use Live Home / End for Finder, Slack and Notion.")
+        notice = AppNotice(kind: .information, text: "Reopen AppKit editors to load the bindings. Enable Live Home / End to detect editable text across apps.")
     }
 
     func choose(_ mode: Mode) {
@@ -146,7 +147,7 @@ struct AppNotice {
             let verified = mode.isPreset ? snapshot.keyboardReadback?.allMatch == true
                 : !snapshot.features.contains { $0.level == .attention }
             if verified { self.verifiedModeChange = UUID() }
-            if snapshot.journal.options.slackHomeEnd != true && (previouslyActive || self.windowsHomeEndActive) {
+            if snapshot.journal.options.liveHomeEnd != true && (previouslyActive || self.windowsHomeEndActive) {
                 self.showHomeEndReminder()
             }
         }
@@ -184,7 +185,7 @@ struct AppNotice {
             if enabled { try $0.migrateSavedSettings() }
         }) { [weak self] result in
             guard let self, case .success = result, let state = self.snapshot?.journal,
-                  state.mode.isPreset, state.options.slackHomeEnd != true else { return }
+                  state.mode.isPreset, state.options.liveHomeEnd != true else { return }
             self.showHomeEndReminder()
         }
     }
@@ -196,7 +197,7 @@ struct AppNotice {
     func enableLiveHomeEnd() {
         guard let baseline = snapshot?.journal.options else { return }
         var options = baseline
-        options.slackHomeEnd = true
+        options.liveHomeEnd = true
         save(options, editedFrom: baseline)
     }
 
@@ -309,7 +310,7 @@ struct AppNotice {
 
     func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 
-    func requestSlackPermission(_ permission: SlackHomeEndStatus, openSettings: Bool = false) {
+    func requestLivePermission(_ permission: LiveHomeEndStatus, openSettings: Bool = false) {
         let inputMonitoring = permission == .inputMonitoring
         if inputMonitoring {
             _ = CGRequestListenEventAccess()
@@ -339,7 +340,7 @@ struct AppNotice {
         }
         loginStartupNeedsRepair = loginEnabled && registrationMissing && !repairingLoginAgent
         agentNeedsAttention = false
-        slackHomeEndStatus = nil
+        liveHomeEndStatus = nil
 
         // Retire an older worker even if the user's only background feature
         // was the Game shortcut. The replacement exits when no service is needed.
@@ -357,7 +358,7 @@ struct AppNotice {
             }
             let origin = report.startedAtLogin ? "Started at login" : "Running in this session"
             agentMessage = report.lastError ?? "\(report.message) · \(origin)"
-            slackHomeEndStatus = report.slackHomeEnd
+            liveHomeEndStatus = report.liveHomeEnd
             return
         }
         if sessionAgent?.isRunning == true {
@@ -586,20 +587,20 @@ private struct LiveHomeEndControls: View {
     }
 
     private var statusLabel: some View {
-        let active = model.slackHomeEndStatus == .active
-        let text = model.slackHomeEndStatus?.detail ?? model.agentMessage
+        let active = model.liveHomeEndStatus == .active
+        let text = model.liveHomeEndStatus?.detail ?? model.agentMessage
         return Label(active ? "Live Home / End active" : text, systemImage: active ? "checkmark.circle.fill" : "keyboard")
             .foregroundStyle(active ? Color.green : Color.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var action: some View {
-        switch model.slackHomeEndStatus {
+        switch model.liveHomeEndStatus {
         case .accessibility:
-            Button("Allow Accessibility…") { model.requestSlackPermission(.accessibility, openSettings: true) }
+            Button("Allow Accessibility…") { model.requestLivePermission(.accessibility, openSettings: true) }
                 .help("If the switch is already on and Live Home / End is still unavailable, remove and re-add the installed app in Accessibility settings.")
         case .inputMonitoring:
-            Button("Allow Input Monitoring…") { model.requestSlackPermission(.inputMonitoring, openSettings: true) }
+            Button("Allow Input Monitoring…") { model.requestLivePermission(.inputMonitoring, openSettings: true) }
         case .unavailable:
             Button("Refresh") { model.refresh() }
         default:
@@ -817,6 +818,49 @@ private struct KeyboardDefaultsView: View {
     }
 }
 
+private struct HomeEndExclusions: View {
+    @Binding var apps: [String: String]?
+    @State private var error: String?
+
+    var body: some View {
+        DisclosureGroup("Excluded apps (\(apps?.count ?? 0))") {
+            Text("Keep the app’s own Home and End shortcuts. Save to apply changes.")
+                .font(.callout).foregroundStyle(.secondary)
+            ForEach((apps ?? [:]).keys.sorted(), id: \.self) { id in
+                HStack {
+                    Text(apps?[id] ?? id).lineLimit(1).help(id)
+                    Spacer()
+                    Button("Remove") {
+                        apps?[id] = nil
+                        if apps?.isEmpty == true { apps = nil }
+                    }
+                }
+            }
+            Button("Exclude App…", action: chooseApps)
+            if let error { Text(error).font(.callout).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func chooseApps() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Exclude"
+        guard panel.runModal() == .OK else { return }
+        var selected = apps ?? [:]
+        error = nil
+        for url in panel.urls {
+            guard let id = Bundle(url: url)?.bundleIdentifier, !id.isEmpty else {
+                error = "An app without a bundle identifier was skipped."
+                continue
+            }
+            selected[id.lowercased()] = url.deletingPathExtension().lastPathComponent
+        }
+        apps = selected.isEmpty ? nil : selected
+    }
+}
+
 struct SettingsView: View {
     enum Tab: String, CaseIterable {
         case preferences = "Preferences"
@@ -899,15 +943,18 @@ struct SettingsView: View {
                 }
             }
             Section("Live Home / End") {
-                Toggle("Apply in open text editors", isOn: Binding(
-                    get: { draft.slackHomeEnd == true }, set: { draft.slackHomeEnd = $0 }
+                Toggle("Detect editable text across apps", isOn: Binding(
+                    get: { draft.liveHomeEnd == true }, set: { draft.liveHomeEnd = $0 }
                 ))
-                .help("Use line movement in editable text, including Finder and Slack. Requires Accessibility for the optional keyboard helper.")
-                if draft.slackHomeEnd == true, let status = model.slackHomeEndStatus {
+                .help("Uses Accessibility to recognize editable text. Keeps native keys in secure fields, detected terminals and unknown controls.")
+                if draft.liveHomeEnd == true {
+                    HomeEndExclusions(apps: $draft.excludedHomeEndApps)
+                }
+                if draft.liveHomeEnd == true, let status = model.liveHomeEndStatus {
                     Text(status.detail).font(.callout).foregroundStyle(.secondary)
                     if status == .accessibility || status == .inputMonitoring {
                         Button(status == .accessibility ? "Allow Accessibility…" : "Allow Input Monitoring…") {
-                            model.requestSlackPermission(status, openSettings: true)
+                            model.requestLivePermission(status, openSettings: true)
                         }
                     }
                 }
@@ -1458,7 +1505,7 @@ private struct MainWindowContent: View {
             .onAppear {
                 lifecycle.busy = { [model] in model.working }
                 lifecycle.openMainWindow = { [openWindow] in openWindow(id: "main") }
-                DispatchQueue.main.async { [weak lifecycle] in
+                DispatchQueue.main.async { [weak lifecycle = lifecycle] in
                     guard let lifecycle, let window = lifecycle.mainWindow, window.isVisible else { return }
                     lifecycle.bringToFront(window, in: NSApp)
                 }

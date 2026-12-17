@@ -7,7 +7,7 @@ let agentLabel = "com.giyeoklee.keymaplikewindows.agent"
 let stateChanged = Notification.Name("com.giyeoklee.keymaplikewindows.state-changed.\(getuid())")
 let sessionAgentArgument = "--session-agent"
 let loginAgentArgument = "--login-agent"
-let agentProtocolVersion = 9
+let agentProtocolVersion = 10
 let appBundleBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap(Int.init)
 
 enum Mode: String, Codable, CaseIterable {
@@ -71,6 +71,12 @@ let homeBindings: [String: String] = [
 ]
 
 struct Options: Codable, Equatable {
+    // Preserve the on-disk key used before Live worked across editors.
+    private enum CodingKeys: String, CodingKey {
+        case homeEnd, automatic, shortcut, airPods, awdl, externalKeyboardOrder
+        case liveHomeEnd = "slackHomeEnd"
+        case excludedHomeEndApps, glOverrides, presetA, slotALayout
+    }
     var homeEnd = true
     var automatic = false
     // Retained for recovery journals shared with older builds.
@@ -78,7 +84,8 @@ struct Options: Codable, Equatable {
     var airPods = false
     var awdl = false
     var externalKeyboardOrder: ExternalKeyboardOrder? = nil
-    var slackHomeEnd: Bool? = nil
+    var liveHomeEnd: Bool? = nil
+    var excludedHomeEndApps: [String: String]? = nil
     var glOverrides: [String: KeyboardOverride]? = nil
     var presetA: KeyboardPreset? = nil
     var slotALayout: ModifierPermutation? = nil
@@ -217,7 +224,7 @@ enum ExternalKeyboardOrder: String, Codable, CaseIterable {
     }
 }
 
-enum SlackHomeEndStatus: String, Codable {
+enum LiveHomeEndStatus: String, Codable {
     case off, ready, active, accessibility, inputMonitoring, unavailable
 
     var detail: String {
@@ -233,6 +240,10 @@ enum SlackHomeEndStatus: String, Codable {
 }
 
 struct AgentReport: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case pid, registered, message, watcher, updated, lastError, protocolVersion, bundleBuild, startedAtLogin
+        case liveHomeEnd = "slackHomeEnd"
+    }
     var pid: Int32 = getpid()
     // Retained so older builds can read the worker report.
     var registered = false
@@ -240,7 +251,7 @@ struct AgentReport: Codable {
     var watcher = false
     var updated = Date().timeIntervalSince1970
     var lastError: String?
-    var slackHomeEnd: SlackHomeEndStatus = .off
+    var liveHomeEnd: LiveHomeEndStatus = .off
     var protocolVersion = agentProtocolVersion
     var bundleBuild = appBundleBuild
     var startedAtLogin = false
@@ -484,7 +495,7 @@ struct Journal: Codable, Equatable {
     var allowsKeyboardReset: Bool { mode == .off && phase == .stable && !ownsSettings }
     var audioToken: String? { audio?.token }
     var wantsLiveHomeEnd: Bool {
-        phase == .stable && mode.isPreset && activeOptions.preset(for: mode).homeEnd && options.slackHomeEnd == true
+        phase == .stable && mode.isPreset && activeOptions.preset(for: mode).homeEnd && options.liveHomeEnd == true
     }
     var wantsKeyboardReconnect: Bool { mode.isPreset && activeOptions.preset(for: mode).hasKeyboardMappings }
     var needsKeyboardAgent: Bool { options.automatic || wantsLiveHomeEnd || wantsKeyboardReconnect }

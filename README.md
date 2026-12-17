@@ -55,7 +55,10 @@ Click **Save**, then click the slot again to apply the changes.
 ## Home and End
 
 1. Select **A** or **B** and turn on **Home / End to line edges**. Press **Home** or **End** to go to the start or end of the current line. Hold **Shift** to select the text along the way.
-2. For editable text in Finder, TextEdit, Slack, and Notion, use **Live Home / End**. Click **Enable Live…** if shown and allow **Accessibility** or **Input Monitoring** if macOS asks.
+2. **Live Home / End** automatically detects editable text across apps. If **Enable Live…** appears, click it. Allow **Accessibility** or **Input Monitoring** if macOS asks.
+3. To keep an app’s own shortcuts, open **Settings → Preferences → Live Home / End → Excluded apps**, choose **Exclude App…**, then **Save**.
+
+On a MacBook, use **Fn+←** and **Fn+→** for Home and End. Live uses the current editor’s Command+Arrow shortcuts. It leaves ordinary arrows, secure fields, recognized terminal controls, and controls it cannot identify as editable alone. Some custom editors do not expose editing information to macOS.
 
 Open **Test Keys…** to see what macOS receives when you press a key. **Settings → Details** shows the active mappings and helper status.
 

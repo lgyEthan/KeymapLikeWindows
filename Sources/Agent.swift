@@ -10,8 +10,8 @@ private final class Agent {
     lazy var controller = Controller(paths: paths, backend: SystemBackend(paths: paths))
     let queue = DispatchQueue(label: "keymaplikewindows.agent.worker", qos: .utility)
     var report = AgentReport()
-    lazy var slackKeys = SlackHomeEnd { [weak self] status in
-        self?.report.slackHomeEnd = status
+    lazy var liveKeys = LiveHomeEnd { [weak self] status in
+        self?.report.liveHomeEnd = status
         self?.publish()
     }
     var deviceWatcher: NSObject?
@@ -85,7 +85,8 @@ private final class Agent {
         else if pendingSync { pendingSync = false; refreshState() }
     }
     func configure(_ state: Journal?) {
-        slackKeys.setEnabled(state?.wantsLiveHomeEnd == true)
+        liveKeys.configure(enabled: state?.wantsLiveHomeEnd == true,
+                           exclusions: Set((state?.options.excludedHomeEndApps ?? [:]).keys))
         guard let state = state else {
             report.message = "Mode record unavailable · open app"
             publish()
